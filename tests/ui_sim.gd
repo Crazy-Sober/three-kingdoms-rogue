@@ -4,6 +4,7 @@ extends SceneTree
 ## 运行：Godot --headless --path <工程目录> -s tests/ui_sim.gd
 
 const MAIN = preload("res://scenes/main.tscn")
+const SaveSystem = preload("res://scripts/save_system.gd")
 
 var main
 var fails := 0
@@ -18,6 +19,9 @@ func _check(ok: bool, message: String) -> void:
 
 func _initialize() -> void:
 	Engine.time_scale = 40.0   # 把等待时间加速，一局几十秒的战斗几秒跑完
+	SaveSystem.dir = "user://saves_ui"   # 测试专用存档目录：别碰真实存档
+	for i in SaveSystem.SLOT_COUNT:
+		SaveSystem.erase_slot(i)   # 每轮自检从空档开始：上一轮（尤其是跑挂时）留下的档位不影响这一轮
 	main = MAIN.instantiate()
 	root.add_child(main)
 	_run()
@@ -106,6 +110,22 @@ func _place(id: String, row: int, col: int) -> void:
 	await _click_cell(main.Battle.PLAYER, row, col)
 
 
+## 地图上正亮着的明雷图标个数（换图清场的检查用）
+func _lit_icons() -> int:
+	var n := 0
+	for key in main.map_view.icons:
+		if main.map_view.icons[key].visible:
+			n += 1
+	return n
+
+
+## 把当前地图的雾全部散开：所有明雷、守关者都露出来
+func _unfog() -> void:
+	for r in main.world_map.size.x:
+		for c in main.world_map.size.y:
+			main.world_map.fog[r][c] = false
+
+
 func _enemy_on_grid() -> int:
 	var n := 0
 	for r in 3:
@@ -140,7 +160,18 @@ func _settle(frames: int = 5) -> void:
 
 
 func _test_select() -> void:
-	_check(main.ui_state == "map" and main.map_layer.visible, "启动后应停在地图界面")
+	_check(main.ui_state == "title" and main.title_layer.visible, "启动后应先停在标题界面，停在 %s" % main.ui_state)
+	await _click(main.title_btn)
+	await _settle(2)
+	_check(main.ui_state == "slots" and main.slot_layer.visible, "点「开始游戏」应进存档界面，停在 %s" % main.ui_state)
+	_check(main.slot_summaries[0].text.contains("空"), "空档位应显示为空：%s" % main.slot_summaries[0].text)
+	_check(not main.slot_summaries[0].text.contains("关羽"), "存档摘要不应显示武将名字")
+	await _click(main.slot_btns[0])
+	await _settle(3)
+	_check(main.ui_state == "map" and main.map_layer.visible and main.world_map.def["id"] == "zhengdao",
+		"点空档一应开新局进直道，停在 %s" % main.ui_state)
+	_check(main.owned_generals == ["guanyu"], "新开局应只有关羽")
+	main.slot_index = -1   # 后面的测试不绑档位：别把测试状态写进存档
 	main._to_select()
 	await process_frame
 	_check(main.ui_state == "select" and main.select_layer.visible, "从地图应能进选关界面")
@@ -358,6 +389,106 @@ func _test_boss() -> void:
 		"踩上传送阵应传到 test02，实际 %s / %s" % [main.ui_state, main.world_map.def["id"]])
 	_check(main.world_map.has_boss() and not main.world_map.boss_defeated, "新地图应有自己的 boss 重新待命")
 	main.team_state = []   # 测试隔离：boss 战留下的队伍状态别带进后面的老关卡测试
+
+
+## 存档：地图页「存档」按钮回存档界面 → 空档开新局立即落盘 → 改动后再存 → 读档原样还原 →
+## 摘要只报数量 → 删除按钮二次确认
+func _test_save() -> void:
+	_reset_roster()
+	main._to_map()
+	await _settle(2)
+	_check(main.save_btn.visible, "地图页应有「存档」入口")
+	await _click(main.save_btn)
+	await _settle(2)
+	_check(main.ui_state == "slots" and main.slot_layer.visible, "点「存档」应回到存档界面")
+	SaveSystem.erase_slot(0)   # 启动点档一时落过盘：清掉，按空档流程走一遍
+	await _click(main.slot_btns[0])
+	await _settle(3)
+	_check(main.ui_state == "map" and main.world_map.def["id"] == "zhengdao", "点空档应开新局进直道，停在 %s" % main.ui_state)
+	_check(main.owned_generals == ["guanyu"], "新开局应只有关羽")
+	var st: Dictionary = SaveSystem.load_slot(0)
+	_check(not st.is_empty() and st["map_id"] == "zhengdao" and int(st["pos"][0]) == 4 and int(st["pos"][1]) == 2,
+		"开新局应立即自动存档")
+	# 玩家挪一步、boss 标记成已败：手动落盘后把现场弄乱，再读档应原样还原
+	main.world_map.pos = Vector2i(3, 2)
+	main.world_map.boss_defeated = true
+	main.map_view.refresh()
+	await _settle(2)
+	main._save_game()
+	main.world_map.pos = Vector2i(4, 2)
+	main.world_map.boss_defeated = false
+	main._load_game(0)
+	await _settle(3)
+	_check(main.ui_state == "map" and main.world_map.pos == Vector2i(3, 2), "读档应回到存档时的位置")
+	_check(main.world_map.boss_defeated, "读档应还原 boss 已败标记")
+	_check(main.owned_generals == ["guanyu"] and main.hud.pool_btns.size() == 1, "读档后名单与武将池应一致")
+	# 摘要口径：只报数量，不报名字
+	main._open_slots()
+	await _settle(2)
+	_check(main.slot_summaries[0].text.contains("武将 1") and main.slot_summaries[0].text.contains("道具 0"),
+		"存档摘要应显示武将数和道具数：%s" % main.slot_summaries[0].text)
+	_check(not main.slot_summaries[0].text.contains("关羽"), "存档摘要不应显示武将名字")
+	# 删除：第一下只变成「确认删除」，再点同一档才真删
+	await _click(main.slot_delete_btns[0])
+	_check(not SaveSystem.load_slot(0).is_empty(), "第一下删除不应真删")
+	await _click(main.slot_delete_btns[0])
+	await _settle(2)
+	_check(SaveSystem.load_slot(0).is_empty() and not main.slot_delete_btns[0].visible, "确认后档位应清空")
+	SaveSystem.erase_slot(0)
+	main.slot_index = -1   # 测试收尾：别让后面的测试往档里写东西
+
+
+## 换图清场：上一张地图的敌人图标不能滞留在新地图上。
+## 照玩家遇到的情形走：存档一在直道、存档二在测试地图（散开全雾，明雷全亮），
+## 先开存档二、再开存档一——直道上不该出现测试地图的敌人
+func _test_map_switch() -> void:
+	for i in SaveSystem.SLOT_COUNT:
+		SaveSystem.erase_slot(i)
+	main._open_slots()
+	await _settle(2)
+	# 存档一：点空档开新局，落在直道（回地图页时已自动存档）
+	await _click(main.slot_btns[0])
+	await _settle(3)
+	_check(main.ui_state == "map" and main.world_map.def["id"] == "zhengdao", "开新局应落在直道，停在 %s" % main.ui_state)
+	_check(_lit_icons() == 0, "直道没有事件，画面上不应有明雷图标，实际 %d 个" % _lit_icons())
+	# 存档二：直接摆一张散开全雾的测试地图存进档位二（真走到那儿要打完一整层，这里省掉）
+	main.slot_index = 1
+	main.world_map.setup(main.data, "test01")
+	_unfog()
+	main._to_map()
+	await _settle(3)
+	_check(_lit_icons() == 6, "测试地图散雾后应亮着 6 个明雷图标，实际 %d 个" % _lit_icons())
+	# 先开存档二（测试地图）
+	await _click(main.save_btn)
+	await _settle(2)
+	await _click(main.slot_btns[1])
+	await _settle(3)
+	_check(main.ui_state == "map" and main.world_map.def["id"] == "test01", "开存档二应回到测试地图，停在 %s" % main.ui_state)
+	_check(_lit_icons() == 6, "读回测试地图应亮着 6 个明雷图标，实际 %d 个" % _lit_icons())
+	# 再开存档一（直道）
+	await _click(main.save_btn)
+	await _settle(2)
+	await _click(main.slot_btns[0])
+	await _settle(3)
+	_check(main.ui_state == "map" and main.world_map.def["id"] == "zhengdao", "开存档一应回到直道，停在 %s" % main.ui_state)
+	_check(_lit_icons() == 0 and main.map_view.icons.size() == 0,
+		"切回直道后测试地图的敌人图标应清干净，实际亮着 %d 个、残留 %d 个" % [_lit_icons(), main.map_view.icons.size()])
+	main.slot_index = -1
+	# 同类隐患：换到没有守关者的地图时，上一张图露脸的守关者图标也要收起来
+	main.world_map.setup(main.data, "test01")
+	_unfog()
+	main._to_map()
+	await _settle(2)
+	_check(main.map_view.boss_icon.visible, "测试地图散雾后守关者应露脸")
+	main.data.maps["t_noboss"] = {"id": "t_noboss", "name": "t", "size": 5, "spawn": [4, 2], "rocks": [], "fog": {"blobs": 0}, "events": []}
+	main.world_map.setup(main.data, "t_noboss")
+	main._to_map()
+	await _settle(2)
+	_check(not main.map_view.boss_icon.visible, "没有守关者的地图上不应露着上一张图的守关者图标")
+	main.data.maps.erase("t_noboss")
+	main.world_map.setup(main.data, "zhengdao")   # 测试收尾：地图放回开局那张
+	SaveSystem.erase_slot(0)
+	SaveSystem.erase_slot(1)
 
 
 func _test_setup() -> void:
@@ -740,6 +871,10 @@ func _run() -> void:
 	await _test_map()
 	print("boss与通关")
 	await _test_boss()
+	print("存档")
+	await _test_save()
+	print("换图")
+	await _test_map_switch()
 	print("布阵操作")
 	await _test_setup()
 	print("重新布阵")

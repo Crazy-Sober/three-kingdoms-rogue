@@ -15,6 +15,7 @@ const UnitCell = preload("res://scripts/unit_cell.gd")
 const Hud = preload("res://scripts/hud.gd")
 const WorldMap = preload("res://scripts/world_map.gd")
 const MapView = preload("res://scripts/map_view.gd")
+const SaveSystem = preload("res://scripts/save_system.gd")
 
 # 布局
 const CELL_W := 136
@@ -62,7 +63,7 @@ var next_btn: Button          # 结算面板里的"下一关"
 var battle_id: String = ""       # 当前关卡
 var setup_units: Array = []      # 布阵阶段：[{general, row, col}]
 var pool_selected: int = -1
-var ui_state: String = "map"     # map / select / setup / pick_unit / pick_skill / pick_target / busy / over
+var ui_state: String = "map"     # title / slots / map / select / setup / pick_unit / pick_skill / pick_target / busy / over
 var selected_unit               # 当前选中的我方武将
 var pending_skill_id: String = ""
 var pending_choice: Dictionary = {}
@@ -95,6 +96,20 @@ var roster_actor                 # 图鉴里的大形象（Actor：会呼吸、�
 var roster_name: Label
 var roster_faction: Label
 var roster_detail: VBoxContainer # 右侧的详情列，每次换人都重灌一遍
+var save_btn: Button             # 地图页右下角的「存档」入口：回存档界面换档/开新档
+var slot_layer: Control          # 存档界面：启动先见它，选完档才进地图
+var slot_btns: Array = []        # 三张档位卡（整块可点：空档开新局，有档读档）
+var slot_summaries: Array = []   # 每张卡的摘要行（图名 + 武将数 + 道具数 + 时间）
+var slot_delete_btns: Array = [] # 有档卡片上的「删除」小按钮
+var _delete_arm := -1            # 正在二次确认删除的档位；-1 = 没有
+var slot_index: int = -1         # 当前局绑定的档位；-1 = 没绑（自检、老关卡流程不落盘）
+var items: Dictionary = {}       # 道具：id -> 数量（道具系统还没做，先占位，存档跟着走）
+var title_layer: Control         # 标题界面：启动第一眼；点「开始游戏」去选档
+var title_btn: Button            # 标题界面上的「开始游戏」（盖在背景图的木牌上）
+var title_glow: TextureRect      # 木牌上的金色光晕（径向渐变）：呼吸、悬停、按下的增亮都在它身上
+var glow_fx: Tween               # 光晕增亮的补间：换状态先杀上一个，免得两次增亮互相拉扯
+var title_plaque: TextureRect    # 「开始游戏」木牌本体（从背景里裁出来的小图）：悬停放大的是它
+var plaque_fx: Tween             # 木牌放大的补间：同样先杀上一个再开新的
 
 
 func _ready() -> void:
@@ -106,7 +121,7 @@ func _ready() -> void:
 	world_map.setup(data, data.map_order[0])
 	_build()
 	map_view.world = world_map
-	_to_map()
+	_enter_title()   # 启动第一眼是标题界面：点「开始游戏」才去选档
 
 
 func _wait(seconds: float) -> void:
@@ -196,6 +211,12 @@ func _build() -> void:
 	roster_btn.visible = false
 	add_child(roster_btn)
 
+	# 地图页右下角的「存档」入口：随时回存档界面换档、开新档（进度已由自动存档写好）
+	save_btn = PixelSkin.button(Rect2(1132, 596, 64, 64), "存档", PixelSkin.BUTTON_GREY, 24, _open_slots)
+	save_btn.tooltip_text = "回到存档界面"
+	save_btn.visible = false
+	add_child(save_btn)
+
 	# 顶栏（放在地图层之后：地图页上岛体会从顶栏位置穿过，按钮和文字必须浮在岛上面才点得到）
 	speed_btn = PixelSkin.button(Rect2(16, 10, 124, 38), "速度 ×1", PixelSkin.BUTTON_GREY, 24, _on_speed_pressed)
 	add_child(speed_btn)
@@ -245,6 +266,10 @@ func _build() -> void:
 	_build_select()
 
 	_build_roster()
+
+	_build_slots()   # 存档界面最后添加：盖在所有界面上面
+
+	_build_title()   # 标题界面再盖一层：启动时它是最上面的
 
 
 ## 列号 0 是前排，也就是靠中间分界线的那一列，所以两边的格子要镜像着排
@@ -358,7 +383,10 @@ func _to_select() -> void:
 	map_layer.visible = false
 	map_bar.visible = false
 	roster_btn.visible = false
+	save_btn.visible = false
 	roster_layer.visible = false
+	slot_layer.visible = false
+	title_layer.visible = false
 	_map_is_boss = false   # 离开地图上下文：boss 战标记作废
 	field_layer.visible = true
 	_reset_top_labels()
@@ -404,7 +432,10 @@ func _to_setup() -> void:
 	map_layer.visible = false
 	map_bar.visible = false
 	roster_btn.visible = false
+	save_btn.visible = false
 	roster_layer.visible = false
+	slot_layer.visible = false
+	title_layer.visible = false
 	field_layer.visible = true
 	_reset_top_labels()
 	speed_btn.visible = true
@@ -770,6 +801,8 @@ func _to_map() -> void:
 	speed_btn.visible = false
 	restart_btn.visible = false
 	select_layer.visible = false
+	slot_layer.visible = false
+	title_layer.visible = false
 	hud.show_pool(false)
 	hud.show_log(false)
 	hud.hide_end()
@@ -784,6 +817,7 @@ func _to_map() -> void:
 	# 地图页：标题和提示收进贴着屏幕底边的信息条（深色底上用亮字），岛体居中，右下角挂武将入口
 	map_bar.visible = true
 	roster_btn.visible = true
+	save_btn.visible = true
 	top_label.position = Vector2(16, 674)
 	top_label.size = Vector2(320, 40)
 	top_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -795,6 +829,7 @@ func _to_map() -> void:
 	hint_label.text = _map_hint()
 	map_view.refresh()
 	map_view.rebuild_clouds()   # 按当前雾区重铺装饰云（位置随机、限在本格内）
+	_save_game()   # 回地图页 = 进度已定型：自动写进当前档位（打完仗、传送去新层都会走到这里）
 
 
 func _map_hint() -> String:
@@ -1187,6 +1222,308 @@ func _roster_skill(sk: Dictionary) -> Control:
 	desc.custom_minimum_size = Vector2(700, 0)
 	box.add_child(desc)
 	return box
+
+
+# ---------- 存档界面 ----------
+
+
+## 存档界面：全屏墨色底、标题、三张档位卡。空档整块点下去开新局；有档的读档，卡上带「删除」。
+## 摘要只报数量不报名字：打到哪张图、武将几个、道具几个、存于何时
+func _build_slots() -> void:
+	slot_layer = Control.new()
+	slot_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	slot_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	slot_layer.visible = false
+	add_child(slot_layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.06, 0.05, 0.09)   # 不透明的墨色底：选档时不露底下的界面
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	slot_layer.add_child(bg)
+	slot_layer.add_child(PixelSkin.label(Rect2(0, 118, 1280, 56), 44, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.GOLD, "三国肉鸽"))
+	slot_layer.add_child(PixelSkin.label(Rect2(0, 184, 1280, 26), 16, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.TEXT_DIM, "选择存档"))
+	var box := VBoxContainer.new()
+	box.position = Vector2(330, 258)
+	box.add_theme_constant_override("separation", 18)
+	slot_layer.add_child(box)
+	for i in SaveSystem.SLOT_COUNT:
+		var card := Button.new()
+		card.custom_minimum_size = Vector2(620, 100)
+		card.focus_mode = Control.FOCUS_NONE
+		PixelSkin.style_button(card, PixelSkin.PANEL, 24)
+		card.pressed.connect(_on_slot_pressed.bind(i))
+		card.add_child(PixelSkin.label(Rect2(24, 10, 220, 34), 24, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT, "存档%s" % ["一", "二", "三"][i]))
+		var summary := PixelSkin.label(Rect2(24, 54, 470, 28), 16, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "")
+		card.add_child(summary)
+		var del := PixelSkin.button(Rect2(504, 26, 100, 48), "删除", PixelSkin.BUTTON_GREY, 20, _on_slot_delete_pressed.bind(i))
+		del.visible = false
+		card.add_child(del)
+		box.add_child(card)
+		slot_btns.append(card)
+		slot_summaries.append(summary)
+		slot_delete_btns.append(del)
+
+
+## 打开存档界面（启动、或地图页点「存档」）：按三个档位的实际文件重画摘要
+func _open_slots() -> void:
+	_run_id += 1          # 作废还在后台跑的战斗流程（保险）
+	ui_state = "slots"
+	title_layer.visible = false
+	_delete_arm = -1
+	_refresh_slots()
+	slot_layer.visible = true
+
+
+## 按档位文件重画三张卡：空档显示"空"，有档显示图名 + 武将数 + 道具数 + 存档时间
+func _refresh_slots() -> void:
+	for i in SaveSystem.SLOT_COUNT:
+		var info: Dictionary = SaveSystem.peek(i)
+		var del: Button = slot_delete_btns[i]
+		del.visible = not info.is_empty()
+		del.text = "删除"
+		if info.is_empty():
+			slot_summaries[i].text = "—— 空 ——　点击开新局"
+			continue
+		var m: Dictionary = data.maps.get(info["map_id"], {})
+		slot_summaries[i].text = "%s　武将 %d 人　道具 %d 个　%s" % [m.get("name", str(info["map_id"])), int(info["generals"]), int(info["items"]), info["saved_at"]]
+
+
+## 点档位卡：有档读档；空档（或文件坏了）开新局。正在二次确认删除时，这一下只收掉确认
+func _on_slot_pressed(slot: int) -> void:
+	if _delete_arm >= 0:
+		_delete_arm = -1
+		_refresh_slots()
+		return
+	if not _load_game(slot):
+		_start_new_run(slot)
+
+
+## 删除档位：第一下只把按钮变成「确认删除」，再点同一档才真删
+func _on_slot_delete_pressed(slot: int) -> void:
+	if _delete_arm == slot:
+		SaveSystem.erase_slot(slot)
+		_delete_arm = -1
+		_refresh_slots()
+	else:
+		_delete_arm = slot
+		slot_delete_btns[slot].text = "确认删除"
+
+
+## 开新局：名单回到只有关羽，绑上档位。回地图页时 _save_game 会立刻把开局写进档
+func _start_new_run(slot: int) -> void:
+	slot_index = slot
+	owned_generals = ["guanyu"]
+	team_state = []
+	items = {}
+	hud.rebuild_pool()
+	world_map.setup(data, data.map_order[0])
+	map_view._cloud_alpha.clear()
+	slot_layer.visible = false
+	_to_map()
+
+
+## 读档：把整局进度还原出来。文件不存在/坏了/图已不存在返回 false，调用方改走开新局
+func _load_game(slot: int) -> bool:
+	var st: Dictionary = SaveSystem.load_slot(slot)
+	if st.is_empty() or not data.maps.has(str(st.get("map_id", ""))):
+		return false
+	slot_index = slot
+	owned_generals = st.get("owned", []).duplicate()
+	if owned_generals.is_empty():
+		owned_generals = ["guanyu"]   # 防一手坏档：没有名单就按新开局给关羽
+	team_state = st.get("team_state", [])
+	items = st.get("items", {})
+	hud.rebuild_pool()
+	world_map.setup(data, str(st["map_id"]))
+	world_map.pos = Vector2i(int(st["pos"][0]), int(st["pos"][1]))
+	var fog: Array = st.get("fog", [])
+	for r in world_map.size.x:
+		for c in world_map.size.y:
+			world_map.fog[r][c] = r < fog.size() and c < fog[r].size() and bool(fog[r][c])
+	world_map.done.clear()
+	for key in st.get("done", []):
+		world_map.done[str(key)] = true
+	world_map.boss_defeated = bool(st.get("boss_defeated", false))
+	map_view._cloud_alpha.clear()
+	slot_layer.visible = false
+	_to_map()
+	return true
+
+
+## 把整局进度写进当前档位。没绑档位（自检、老关卡流程）不落盘
+func _save_game() -> void:
+	if slot_index < 0:
+		return
+	var fog := []
+	for r in world_map.size.x:
+		fog.append(world_map.fog[r].duplicate())
+	var now: Dictionary = Time.get_datetime_dict_from_system()
+	SaveSystem.save_slot(slot_index, {
+		"version": 1,
+		"saved_at": "%04d-%02d-%02d %02d:%02d" % [now["year"], now["month"], now["day"], now["hour"], now["minute"]],
+		"map_id": world_map.def["id"],
+		"pos": [world_map.pos.x, world_map.pos.y],
+		"fog": fog,
+		"done": world_map.done.keys(),
+		"boss_defeated": world_map.boss_defeated,
+		"owned": owned_generals,
+		"team_state": team_state,
+		"items": items,
+	})
+
+
+# ---------- 标题界面 ----------
+
+
+## 进标题界面：启动的第一眼。ui_state 记成 "title"，点「开始游戏」选完档才进游戏流程
+func _enter_title() -> void:
+	_run_id += 1
+	ui_state = "title"
+	slot_layer.visible = false
+	title_layer.visible = true
+
+
+## 标题界面：概念图加工出的像素背景铺满全屏——金色标题字、「开始游戏」木牌和 ENTER GAME
+## 都已经画在图里（加工脚本 tools/title/prep_title_bg.py，水印和假 UI 条已在源头裁掉）。
+## 代码只做三件事让画面"活"起来、点得动：
+##   ① 背景图最近邻放大铺满（图是 640×360，正好两倍铺满 1280×720，颗粒感和像素小人一致）；
+##   ② 在图里木牌的位置盖一条呼吸的金色光晕 + 满屏飘升的金色火星（战场余烬）；
+##   ③ 木牌上盖一个隐形的真按钮负责点击，悬停时光晕变亮。
+## 以后换背景图若木牌挪了位置，改 _build_title 里的 plaque_img 一个常量即可。
+func _build_title() -> void:
+	# 背景图里木牌的格子（含金框和四角饰件）：按 640×360 原图像素写的，显示时坐标和尺寸都 ×2。
+	# 必须包住整个金框——悬停放大的是这块，框不全就会出现"只有脸放大、金框不动"的错位感。
+	# 要和 tools/title/prep_title_bg.py 里的 PLAQUE 保持一致
+	var plaque_img := Rect2(237, 241, 173, 58)
+	var plaque := Rect2(plaque_img.position * 2, plaque_img.size * 2)
+
+	title_layer = Control.new()
+	title_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	title_layer.visible = false
+	add_child(title_layer)
+
+	# 背景：图和窗口都是 16:9，全屏锚点一比一铺满、不变形不露边。项目素材不走 Godot
+	# 的导入系统（assets/.gdignore），统一运行时直接读文件，跟 sprites.gd 一个读法
+	var bg := TextureRect.new()
+	bg.texture = ImageTexture.create_from_image(Image.load_from_file(ProjectSettings.globalize_path("res://assets/title/title_bg.png")))
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # 像素图放大必须最近邻，双线性会糊
+	bg.expand_mode = TextureRect.EXPAND_IGNORE_SIZE         # 不按原图尺寸撑开，按锚点铺满
+	bg.stretch_mode = TextureRect.STRETCH_SCALE
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_layer.add_child(bg)
+
+	# 「开始游戏」木牌的本体：从背景里裁出来的同一块像素（tools/title/prep_title_bg.py
+	# 第 5 步），叠在背景的木牌上、一像素不差。悬停放大、按下弹一下的都是它——
+	# 背景里那块被它严严盖住，放大时才不会露出第二块边。PLAQUE 坐标两边要保持一致
+	title_plaque = TextureRect.new()
+	title_plaque.texture = ImageTexture.create_from_image(Image.load_from_file(ProjectSettings.globalize_path("res://assets/title/title_btn.png")))
+	title_plaque.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST   # 像素图放大保持颗粒
+	title_plaque.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	title_plaque.stretch_mode = TextureRect.STRETCH_SCALE
+	title_plaque.position = plaque_img.position * 2                   # 和背景同源：坐标同样 ×2
+	title_plaque.size = plaque.size
+	title_plaque.pivot_offset = plaque.size / 2.0                     # 以木牌中心为轴放大
+	title_plaque.mouse_filter = Control.MOUSE_FILTER_IGNORE           # 点击由上面的隐形按钮接
+	title_layer.add_child(title_plaque)
+
+	# 呼吸的金色光晕：一张代码现做的径向渐变（中心暖金、往边缘完全透明），比木牌大一圈，
+	# 光从牌子里往外溢。特意不用带边框的样式盒——那种会显出一圈方方的轮廓，看着像贴了张卡片
+	var glow := TextureRect.new()
+	var glow_tex := GradientTexture2D.new()
+	glow_tex.width = 360
+	glow_tex.height = 180
+	glow_tex.fill = GradientTexture2D.FILL_RADIAL   # 径向渐变：从圆心向外渐隐
+	glow_tex.fill_from = Vector2(0.5, 0.5)          # 圆心在贴图正中
+	glow_tex.fill_to = Vector2(0.5, 0.0)            # 半径到上缘：椭圆铺满整张贴图
+	var glow_gradient := Gradient.new()
+	glow_gradient.set_color(0, Color(1.0, 0.87, 0.55, 0.42))   # 中心：暖金半透明
+	glow_gradient.set_color(1, Color(1.0, 0.87, 0.55, 0.0))    # 边缘：完全透明
+	glow_tex.gradient = glow_gradient
+	glow.texture = glow_tex
+	glow.size = Vector2(360, 180)
+	glow.position = plaque.position + (plaque.size - glow.size) / 2.0   # 罩住木牌、四周留一圈溢光
+	glow.pivot_offset = glow.size / 2.0             # 缩放以中心为轴（按下时光晕向外胀）
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_layer.add_child(glow)
+	title_glow = glow
+	# 呼吸：self_modulate 的透明度缓慢起伏。悬停/按下的增亮改写在 modulate（颜色乘区）上，
+	# 两个通道互不打架，呼吸一直都在
+	var glow_tween := glow.create_tween().set_loops()
+	glow_tween.tween_property(glow, "self_modulate:a", 1.0, 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	glow_tween.tween_property(glow, "self_modulate:a", 0.3, 1.3).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+	# 隐形的真按钮：样式全清空（StyleBoxEmpty，连 disabled 态也要清，不然按下后会冒出灰盒子）
+	# 不画任何东西，只负责接点击。悬停把光晕明显推亮，移开缓缓还原——鼠标放上去得一眼看出"点我"
+	title_btn = Button.new()
+	title_btn.position = plaque.position
+	title_btn.size = plaque.size
+	title_btn.focus_mode = Control.FOCUS_NONE
+	for state in ["normal", "hover", "pressed", "disabled"]:
+		title_btn.add_theme_stylebox_override(state, StyleBoxEmpty.new())
+	title_btn.pressed.connect(_on_start_pressed)
+	title_btn.mouse_entered.connect(func():
+		_glow_boost(Color(1.6, 1.5, 1.2, 1.0), 0.12)   # 悬停：光晕明显变亮
+		_plaque_zoom(Vector2(1.06, 1.06), 0.16))       #          木牌也变大一点，像迎上来
+	title_btn.mouse_exited.connect(func():
+		_glow_boost(Color.WHITE, 0.3)                  # 移开：光晕缓缓还原
+		_plaque_zoom(Vector2.ONE, 0.2))                #        木牌缩回原样
+	title_layer.add_child(title_btn)
+
+	# 金色火星：从画面下缘缓缓升起、微微摇曳，像战场上飘过来的余烬。
+	# preprocess 让画面一打开火星就已在半空，不用干等它们从零开始升
+	var embers := CPUParticles2D.new()
+	embers.position = Vector2(640, 740)                          # 发射口在画面下缘外
+	embers.emission_shape = CPUParticles2D.EMISSION_SHAPE_RECTANGLE
+	embers.emission_rect_extents = Vector2(720, 8)               # 横着一条缝：整个宽度都有火星
+	embers.amount = 26
+	embers.lifetime = 8.0
+	embers.preprocess = 8.0
+	embers.direction = Vector2(0, -1)
+	embers.spread = 10.0
+	embers.gravity = Vector2(0, -16)                             # 负重力 = 缓缓上飘
+	embers.initial_velocity_min = 16.0
+	embers.initial_velocity_max = 44.0
+	embers.scale_amount_min = 1.0
+	embers.scale_amount_max = 3.0
+	embers.color = PixelSkin.GOLD
+	var fade := Gradient.new()                                   # 一生三段：出生透明→低空最亮→消散透明
+	fade.set_color(0, Color(PixelSkin.GOLD, 0.0))
+	fade.add_point(0.25, Color(PixelSkin.GOLD, 0.85))
+	fade.set_color(1, Color(PixelSkin.GOLD, 0.0))
+	embers.color_ramp = fade
+	title_layer.add_child(embers)
+
+
+## 点「开始游戏」：光晕瞬间爆亮、木牌再迎一下、光向外胀一圈（明确的"按下去了"），
+## 演完这一下再收标题去选档
+func _on_start_pressed() -> void:
+	title_btn.disabled = true                       # 反馈演完之前不接第二次点击
+	_glow_boost(Color(2.0, 1.85, 1.5, 1.0), 0.01)   # 瞬间到最亮：点击的第一下反馈
+	_plaque_zoom(Vector2(1.1, 1.1), 0.14)           # 木牌在悬停放大的基础上再迎一下
+	var bloom := title_glow.create_tween()          # 光晕向外胀一圈，像光"绽开"
+	bloom.tween_property(title_glow, "scale", Vector2(1.08, 1.08), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(0.18).timeout
+	_open_slots()
+
+
+## 把光晕往某个亮度推过去（悬停变亮、移开还原、按下爆亮共用）。每次先杀掉上一个补间，
+## 不然两次增亮会互相拉扯。目标写在 modulate（颜色乘区）上，不碰呼吸用的 self_modulate
+func _glow_boost(to: Color, time: float) -> void:
+	if glow_fx != null and glow_fx.is_valid():
+		glow_fx.kill()
+	glow_fx = title_glow.create_tween()
+	glow_fx.tween_property(title_glow, "modulate", to, time)
+
+
+## 把木牌放大/缩回（悬停变大、移开还原、按下再迎一下共用）。TRANS_BACK 在到位前会轻轻
+## 弹过头一点点，像按钮"迎上来"接住鼠标。同样先杀上一个补间，免得放大缩小互相拉扯
+func _plaque_zoom(to: Vector2, time: float) -> void:
+	if plaque_fx != null and plaque_fx.is_valid():
+		plaque_fx.kill()
+	plaque_fx = title_plaque.create_tween()
+	plaque_fx.tween_property(title_plaque, "scale", to, time).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 # ---------- 队伍状态（runMode）----------

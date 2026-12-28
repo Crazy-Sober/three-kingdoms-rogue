@@ -5,6 +5,7 @@ extends SceneTree
 const GameData = preload("res://scripts/game_data.gd")
 const Battle = preload("res://scripts/battle.gd")
 const WorldMap = preload("res://scripts/world_map.gd")
+const SaveSystem = preload("res://scripts/save_system.gd")
 
 var fails := 0
 
@@ -25,6 +26,7 @@ func _init() -> void:
 	_test_rest(data)
 	_test_contract(data)
 	_test_map(data)
+	_test_save_io()
 	_test_sim(data)
 	print("RESULT: %s（失败 %d 项）" % ["PASS" if fails == 0 else "FAIL", fails])
 	quit(0 if fails == 0 else 1)
@@ -444,3 +446,23 @@ func _test_sim(data) -> void:
 				_check(b.grid[u.side][u.row][u.col] != u, "阵亡的武将必须从格子上移走")
 	_check(stuck == 0, "有 %d 局超过 300 回合没有结束" % stuck)
 	print("  %d 局：我方胜 %d，敌方胜 %d，平局 %d，未结束 %d，平均 %.1f 回合" % [games, wins, losses, draws, stuck, rounds_total / max(1.0, float(games - stuck))])
+
+
+## 存档读写：写入 → 读回 → 摘要 → 空档 → 删除（全程用测试专用目录，不碰真实档位）
+func _test_save_io() -> void:
+	print("存档读写")
+	SaveSystem.dir = "user://saves_sim"
+	var st := {"version": 1, "saved_at": "2026-12-28 12:00", "map_id": "zhengdao",
+		"pos": [4, 2], "fog": [], "done": [], "boss_defeated": false,
+		"owned": ["guanyu"], "team_state": [], "items": {}}
+	_check(SaveSystem.save_slot(0, st), "存档应能写入档位")
+	var back: Dictionary = SaveSystem.load_slot(0)
+	_check(back.get("map_id", "") == "zhengdao" and int(back["pos"][0]) == 4 and int(back["pos"][1]) == 2,
+		"读回的内容应与写入一致")
+	var info: Dictionary = SaveSystem.peek(0)
+	_check(int(info.get("generals", 0)) == 1 and str(info.get("saved_at", "")) != "", "摘要应给出武将数和存档时间")
+	SaveSystem.dir = "user://saves_nowhere"
+	_check(SaveSystem.peek(0).is_empty(), "没有存档文件的档位摘要应为空")
+	SaveSystem.dir = "user://saves_sim"
+	SaveSystem.erase_slot(0)
+	_check(SaveSystem.load_slot(0).is_empty(), "删除后档位应为空")

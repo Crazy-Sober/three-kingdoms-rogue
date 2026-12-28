@@ -49,7 +49,7 @@ const TILE_SIDE_D := Color("3e5044")
 
 var world                       # WorldMap（scripts/world_map.gd）
 var player: TextureRect         # 玩家小人（通用主角像素小人，先占位）
-var icons: Dictionary = {}      # "行,列" -> TextureRect，明雷的敌人图标
+var icons: Dictionary = {}      # "行,列" -> TextureRect，明雷的敌人图标（只留当前图的：换图时 refresh 清场）
 var boss_icon: TextureRect      # 本层 boss 的大图标（露脸时才画）
 var _anim_time := 0.0           # 动画计时：传送阵脉冲用
 var _cloud_alpha: Dictionary = {}   # Vector2i(行,列) -> 当前显示的云浓度 0~1，消雾时整团淡出
@@ -96,7 +96,8 @@ func tile_pos(r: int, c: int) -> Vector2:
 	return to_screen(_tile_logical(r, c))
 
 
-## 让画面和地图的实际状态一致。规则那边改了什么，调这一下就全跟上了
+## 让画面和地图的实际状态一致。规则那边改了什么，调这一下就全跟上了。
+## 换图（通关传送、读档、开新局）也走这里：先把不属于当前图的东西清掉，再按当前图重画
 func refresh() -> void:
 	if world == null:
 		return
@@ -110,6 +111,16 @@ func refresh() -> void:
 		player.stretch_mode = TextureRect.STRETCH_SCALE
 		player.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(player)
+	# 换图清场：icons 只增不减的话，上一张图的敌人图标会原样留在画面上（直道这种没有事件的图，
+	# 上一张图的明雷会全部滞留）。不属于当前图事件的图标当场摘掉；恰好同在一格的留给下面的循环更新
+	var live := {}
+	for ev in world.def.get("events", []):
+		live["%d,%d" % [ev["row"], ev["col"]]] = true
+	for key in icons.keys():
+		if not live.has(key):
+			remove_child(icons[key])
+			icons[key].queue_free()
+			icons.erase(key)
 	for ev in world.def.get("events", []):
 		var key := "%d,%d" % [ev["row"], ev["col"]]
 		var icon: TextureRect = icons.get(key)
@@ -146,6 +157,8 @@ func refresh() -> void:
 		boss_icon.visible = boss_show
 		if boss_show:
 			_place_grounded(boss_icon, to_screen(_tile_logical(world.boss_pos().x, world.boss_pos().y)), 4.0)
+	elif boss_icon != null:
+		boss_icon.visible = false   # 这张图没有守关者：上一张图露脸的守关者图标要收起来
 	_place_grounded(player, to_screen(_tile_logical(world.pos.x, world.pos.y)), 2.0)
 	queue_redraw()
 
