@@ -1,0 +1,48 @@
+素材目录说明
+================
+
+这个文件夹里的图片和字体，游戏运行时直接读取，放进来就会生效，不需要在 Godot 里导入。
+（所以这里放了一个 .gdignore 空文件，让编辑器不来扫描它。）
+
+
+portraits\  武将形象
+--------------------
+想给某个武将换成正式图片：把图片放进 portraits 文件夹，文件名用武将的 id，例如 guanyu.png。
+支持 png。以后想换成立绘，也是走这条路：先放一张图看效果，再决定展示区怎么改。
+文件夹里没有图片的武将，显示的是代码画的像素小人（scripts/sprites.gd）。
+
+武将 id 对照：
+  guanyu      关羽        zhangliao   张辽
+  zhangfei    张飞        yuejin      乐进
+  zhaoyun     赵云        yujin       于禁
+  machao      马超        zhanghe     张郃
+  huangzhong  黄忠        xuhuang     徐晃
+
+
+会做动作的武将（目前只有关羽）
+--------------------------------
+关羽不只是一张图：立绘被拆成了几层（身体、两条手臂、胡子、刀……），每一层有自己的转轴，
+游戏里带着它们做动作——待机摸胡子、怒斩劈砍带刀光、武圣闭眼红气绕身、阵亡倒下后刀立在原地。
+做动作的代码在 scripts\actor.gd（怎么动）、fx.gd 和 fx_aura.gd（刀光、红气）。
+
+相关文件：
+  portraits\guanyu.png           整张立绘（256×256，透明底，朝右）。武将池卡片、选关界面这些不动作的地方用它
+  portraits\guanyu_parts\        拆开的各层 png，加上 rig.json（每层的叠放顺序、转轴位置、各动作转多少度）
+  portraits\src\guanyu.jpg       原图（白底），留档
+  tools\portrait\guanyu.json     拆件说明：原图上哪里是手、哪里是刀、动作的角度。想调动作改这里
+  tools\portrait\说明.txt        工具怎么用
+
+游戏运行时只读上面的结果，不做拆件；拆件是在游戏外面用 Python 做的：
+    python -P tools\portrait/pipeline.py build guanyu
+它读 src\guanyu.jpg 和 tools\portrait\guanyu.json，生成 guanyu.png 和 guanyu_parts\。
+做完可以看两张检查图：.shots\rig\guanyu_rebuild.png（几层叠回去的样子，应当和整张立绘差不多）、
+.shots\rig\guanyu_parts.png（每一层单独的样子）。
+以后给别的武将也做动作，照关羽的样子：原图放进 src\，写一份同名的拆件说明，再 build 那个 id。
+
+
+fonts\  字体
+------------
+fusion-pixel-12px-proportional-zh_hans.ttf 是开源的「缝合像素字体」，
+来源：https://github.com/TakWolf/fusion-pixel-font
+许可证：SIL Open Font License 1.0，全文见同目录的 OFL.txt（可以免费使用、修改、随游戏分发）。
+界面上的字号只用 12、24、36（12 的整数倍），这样像素字才是清晰的。

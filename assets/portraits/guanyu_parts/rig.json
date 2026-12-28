@@ -1,0 +1,79 @@
+{
+	"canvas": 256,
+	"parts": [
+		{
+			"name": "shadow",
+			"z": 0
+		},
+		{
+			"name": "weapon_tail",
+			"z": 15,
+			"pivot": [213.23, 134.2]
+		},
+		{
+			"name": "body",
+			"z": 20
+		},
+		{
+			"name": "weapon",
+			"z": 25,
+			"pivot": [213.23, 134.2],
+			"tip": [224.61, 40.13],
+			"pole_bottom": [191.59, 222.98],
+			"pole_top": [215.87, 122.41]
+		},
+		{
+			"name": "arm_w",
+			"z": 30,
+			"pivot": [179.1, 137.24],
+			"hand": [213.23, 134.2]
+		},
+		{
+			"name": "beard",
+			"z": 40,
+			"pivot": [148.83, 130.13],
+			"tip": [150.45, 169.75]
+		},
+		{
+			"name": "arm_o",
+			"z": 45,
+			"pivot": [90.51, 139.68],
+			"hand": [79.95, 192.91]
+		},
+		{
+			"name": "over",
+			"z": 50
+		},
+		{
+			"name": "face_closed",
+			"z": 60,
+			"rect": [120, 95, 53, 21]
+		}
+	],
+	"points": {
+		"feet": [128.1, 252.44],
+		"center": [135.21, 145.78]
+	},
+	"anims": {
+		"_说明": "角度单位是度，顺时针为正（画布上人物朝右）。attack 是怒斩，cast 是武圣，idle 是待机摸胡子，death 是阵亡",
+		"attack": {
+			"windup": -28,
+			"strike": 100,
+			"arm_windup": -7,
+			"arm_strike": 22
+		},
+		"cast": {
+			"arm": 30,
+			"arm_o": -9
+		},
+		"idle": {
+			"arm_o": -68,
+			"arm_o_stroke": -46,
+			"beard": -9,
+			"beard_end": -2
+		},
+		"death": {
+			"fall": -86
+		}
+	}
+}

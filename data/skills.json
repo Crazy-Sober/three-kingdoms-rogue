@@ -1,0 +1,14 @@
+[
+  { "id": "nuzhan",    "name": "怒斩", "kind": "damage",      "damage": 50, "target": "default", "desc": "伤害 50" },
+  { "id": "wusheng",   "name": "武圣", "kind": "buff_damage", "amount": 50, "stack": true, "desc": "关羽所有技能伤害增加 50 点，可叠加，不会失效" },
+  { "id": "hengji",    "name": "横击", "kind": "damage",      "damage": 80, "target": "default", "desc": "伤害 80" },
+  { "id": "chongzhen", "name": "冲阵", "kind": "damage",      "damage": 60, "target": "rear",    "desc": "伤害 60。打赵云所在行的最后一名敌人；这一行没有敌人时，自由选择打哪一行的最后一名" },
+  { "id": "tieqi",     "name": "铁骑", "kind": "damage",      "damage": 40, "target": "row",     "desc": "攻击同一行的所有角色，伤害 40" },
+  { "id": "liegong",   "name": "猎弓", "kind": "damage",      "damage": 30, "target": "column",  "desc": "攻击敌方一列的所有角色，可以自选打哪一列，伤害 30" },
+  { "id": "tuxi",      "name": "突袭", "kind": "damage",      "damage": 80, "target": "default", "desc": "伤害 80" },
+  { "id": "xiandeng",  "name": "先登", "kind": "buff_speed",  "amount": 10, "stack": true, "desc": "乐进速度增加 10 点，可叠加，不会失效" },
+  { "id": "xiaoyong",  "name": "骁勇", "kind": "damage",      "damage": 50, "target": "default", "desc": "伤害 50" },
+  { "id": "zhenjun",   "name": "镇军", "kind": "heal_rest",   "hp": 50, "armor": 20, "desc": "于禁回复 50 点生命值和 20 点护甲，之后下个大回合休整" },
+  { "id": "qiaobian",  "name": "巧变", "kind": "swap",        "desc": "和一位友方互换位置；没有友方可换时这一手跳过" },
+  { "id": "changqu",   "name": "长驱", "kind": "damage",      "damage": 50, "target": "default", "ignore_armor": true, "desc": "伤害 50，这一击无视目标护甲" }
+]

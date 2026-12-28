@@ -1,0 +1,35 @@
+[
+	{
+		"id": "test01",
+		"name": "测试地图",
+		"size": 9,
+		"spawn": [4, 4],
+		"rocks": [[1, 3], [1, 4], [2, 3], [6, 2], [7, 2], [7, 3], [2, 7], [3, 7], [5, 6]],
+		"fog": {"blobs": 3, "min": 5, "max": 10},
+		"boss": {"row": 0, "col": 8, "battle": "juezhan"},
+		"next": "test02",
+		"events": [
+			{"row": 4, "col": 1, "battle": "chuzhen"},
+			{"row": 4, "col": 2, "battle": "sanbing"},
+			{"row": 4, "col": 8, "battle": "hengpai"},
+			{"row": 0, "col": 4, "battle": "changshe"},
+			{"row": 1, "col": 6, "battle": "chuzhen"},
+			{"row": 7, "col": 7, "battle": "hengpai"}
+		]
+	},
+	{
+		"id": "test02",
+		"name": "测试地图 · 二",
+		"size": 9,
+		"spawn": [4, 4],
+		"rocks": [[3, 3], [3, 4], [5, 5], [6, 6]],
+		"fog": {"blobs": 3, "min": 5, "max": 10},
+		"boss": {"row": 8, "col": 8, "battle": "qianhou"},
+		"events": [
+			{"row": 2, "col": 2, "battle": "chuzhen"},
+			{"row": 1, "col": 7, "battle": "sanbing"},
+			{"row": 6, "col": 2, "battle": "hengpai"},
+			{"row": 5, "col": 6, "battle": "changshe"}
+		]
+	}
+]

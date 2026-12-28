@@ -1,0 +1,12 @@
+[
+  { "id": "guanyu",    "name": "关羽", "faction": "蜀", "hp": 200, "speed": 20, "armor": 80,  "pen": 20, "skills": ["nuzhan", "wusheng"] },
+  { "id": "zhangfei",  "name": "张飞", "faction": "蜀", "hp": 250, "speed": 15, "armor": 100, "pen": 10, "skills": ["hengji"] },
+  { "id": "zhaoyun",   "name": "赵云", "faction": "蜀", "hp": 220, "speed": 30, "armor": 50,  "pen": 20, "skills": ["chongzhen"] },
+  { "id": "machao",    "name": "马超", "faction": "蜀", "hp": 180, "speed": 25, "armor": 80,  "pen": 20, "skills": ["tieqi"] },
+  { "id": "huangzhong","name": "黄忠", "faction": "蜀", "hp": 150, "speed": 10, "armor": 20,  "pen": 30, "skills": ["liegong"] },
+  { "id": "zhangliao", "name": "张辽", "faction": "魏", "hp": 200, "speed": 30, "armor": 70,  "pen": 20, "skills": ["tuxi"] },
+  { "id": "yuejin",    "name": "乐进", "faction": "魏", "hp": 170, "speed": 25, "armor": 50,  "pen": 30, "skills": ["xiandeng", "xiaoyong"] },
+  { "id": "yujin",     "name": "于禁", "faction": "魏", "hp": 250, "speed": 10, "armor": 100, "pen": 10, "skills": ["zhenjun"] },
+  { "id": "zhanghe",   "name": "张郃", "faction": "魏", "hp": 190, "speed": 20, "armor": 60,  "pen": 20, "skills": ["qiaobian"] },
+  { "id": "xuhuang",   "name": "徐晃", "faction": "魏", "hp": 220, "speed": 15, "armor": 80,  "pen": 20, "skills": ["changqu"] }
+]

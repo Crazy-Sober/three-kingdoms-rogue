@@ -1,0 +1,74 @@
+[
+  {
+    "id": "chuzhen", "name": "初阵", "brief": "敌方 1 人　建议上阵 2～3 人", "numbering": "keypad",
+    "enemy": [ { "general": "guanyu", "cell": 5 } ],
+    "note": "热身关。只用来看清布阵、出手顺序和默认的选目标规则。"
+  },
+  {
+    "id": "changshe", "name": "一字长蛇", "brief": "敌方 3 人　建议上阵 3 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "zhangliao", "cell": 7 },
+      { "general": "zhanghe",   "cell": 4 },
+      { "general": "yujin",     "cell": 1 }
+    ],
+    "note": "敌人全部排在前排那一列。用来看列攻击有没有价值，以及会换位的敌人观感如何。"
+  },
+  {
+    "id": "hengpai", "name": "横排", "brief": "敌方 3 人　建议上阵 3 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "zhangfei", "cell": 4 },
+      { "general": "xuhuang",  "cell": 5 },
+      { "general": "yujin",    "cell": 6 }
+    ],
+    "note": "敌人全部挤在中排。用来看行攻击有没有价值，以及打后排的技能能不能绕过前排。"
+  },
+  {
+    "id": "zhongjia", "name": "重甲", "brief": "敌方 3 人　建议上阵 3～4 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "zhangfei", "cell": 8 },
+      { "general": "yujin",    "cell": 5 },
+      { "general": "xuhuang",  "cell": 2 }
+    ],
+    "note": "三个高护甲的敌人。用来看护甲会不会把战斗拖得太慢，穿甲和无视护甲有没有用。"
+  },
+  {
+    "id": "jifeng", "name": "疾风", "brief": "敌方 3 人　建议上阵 3～4 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "zhaoyun",   "cell": 8 },
+      { "general": "zhangliao", "cell": 5 },
+      { "general": "machao",    "cell": 2 }
+    ],
+    "note": "敌方速度和很高。用来看抢不到先手时的感受，以及加速技能有没有价值。"
+  },
+  {
+    "id": "sanbing", "name": "散兵", "brief": "敌方 3 人　建议上阵 3～4 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "zhangfei", "cell": 9 },
+      { "general": "machao",   "cell": 5 },
+      { "general": "yujin",    "cell": 1 }
+    ],
+    "note": "12 月 25 日玩过的那场测试战。敌人各占一行一列，范围攻击都只能打到一个人。用来对比：散开是不是永远的最优解。"
+  },
+  {
+    "id": "qianhou", "name": "前盾后攻", "brief": "敌方 5 人　建议上阵 5 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "yujin",      "cell": 7 },
+      { "general": "zhangliao",  "cell": 9 },
+      { "general": "xuhuang",    "cell": 4 },
+      { "general": "guanyu",     "cell": 6 },
+      { "general": "huangzhong", "cell": 1 }
+    ],
+    "note": "每一排都是厚甲站前排、输出站后排，满编 5 人。用来看只打前排的规则下，后排是不是太安全。"
+  },
+  {
+    "id": "juezhan", "name": "决战", "brief": "敌方 5 人　建议上阵 5 人", "numbering": "keypad",
+    "enemy": [
+      { "general": "zhangfei", "cell": 4 },
+      { "general": "guanyu",   "cell": 5 },
+      { "general": "zhangliao", "cell": 6 },
+      { "general": "zhaoyun",  "cell": 8 },
+      { "general": "machao",   "cell": 2 }
+    ],
+    "note": "满编 5 人的硬仗：敌人中排三人，上、下各一人。用来看双方阵容相同时，真人能不能赢过电脑。"
+  }
+]

@@ -1,0 +1,43 @@
+武将立绘工具说明（Python 3，要用到 numpy 和 Pillow）
+========================================================
+
+这个文件夹里的工具只在"做素材"的时候用，游戏运行时不碰它们。
+在工程根目录（project.godot 所在的那一层）运行下面的命令。Python 前面的 -P 不能换成 -I（-I 会找不到装在用户目录里的 numpy）。
+
+最常用
+--------
+  python -P tools\portrait\pipeline.py build guanyu
+      从白底原图做出游戏用的素材：assets\portraits\guanyu.png（整张立绘）
+      和 assets\portraits\guanyu_parts\（拆开的各层 + rig.json）。大约 1 秒，结果每次都一样。
+
+  输入：
+    assets\portraits\src\guanyu.jpg     原图（白底）
+    tools\portrait\guanyu.json          拆件说明。坐标都按原图的像素写；
+                                        最后的 anims 是各动作的角度（度，顺时针为正），想调动作改这里
+  做完看效果：
+    assets\portraits\guanyu_parts\_rebuild.png    几层叠回去的样子（应当和整张立绘差不多）
+    assets\portraits\guanyu_parts\_parts.png      每层单独的样子
+
+在游戏里看动作（会弹出游戏窗口，照片存在 .shots\ 里）
+--------
+  SHOT_DIR=<输出目录> C:\Users\oyjyv\Desktop\Godot.exe --path . -s tests\screenshot_actor.gd
+      把待机摸胡子、怒斩、武圣、阵亡逐帧拍下来，最后有一行 RESULT。
+  SHOT_DIR=<输出目录> C:\Users\oyjyv\Desktop\Godot.exe --path . -s tests\screenshot_battle_actor.gd
+      在真实战场里走一遍界面流程（选将 → 按技能），拍"格子里的小人 + 展示区的大图"。
+  （在 Git Bash 里写法是 SHOT_DIR=... "C:/Users/oyjyv/Desktop/Godot.exe" --path . -s 脚本）
+
+拼照片的工具
+--------
+  framesheet.py   把 screenshot_actor.gd 的照片按段拼成连环画：<照片目录> <输出目录> [大图每行几张] [小图每行几张]
+  pick.py         从这些照片里挑几张、裁一块放大拼起来：<输出.png> <每行几张> <倍数> <x0> <y0> <x1> <y1> <照片名> ……
+  stack.py        把 screenshot_battle_actor.gd 的照片上下摞起来：<照片目录> <输出.png> <倍数> <照片名> ……
+
+校准拆件说明时用的（给别的武将做拆件时会用到）
+--------
+  view.py         把原图裁一块放大，画上带刻度的网格，用来读坐标
+  specview.py     把拆件说明里的多边形和关键点画到原图上，看边界描得准不准
+  poseview.py     不开游戏，离线摆出几个姿势（站、蓄力、劈下、武圣、摸胡子、阵亡）
+  posezoom.py     把 poseview.py 的某一个姿势局部放大
+  facecheck.py    睁眼、闭眼对照（10 倍）
+
+拆件的代码在 pipeline.py（抠图、摆画布）和 rig.py（分层、补底、补刀杆、闭眼补丁、写 rig.json）。
