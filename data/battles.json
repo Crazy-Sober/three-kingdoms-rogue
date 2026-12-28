@@ -70,5 +70,10 @@
       { "general": "machao",   "cell": 2 }
     ],
     "note": "满编 5 人的硬仗：敌人中排三人，上、下各一人。用来看双方阵容相同时，真人能不能赢过电脑。"
+  },
+  {
+    "id": "lanlu", "name": "拦路黄巾兵", "brief": "敌方 1 人　引导战", "numbering": "keypad",
+    "enemy": [ { "general": "huangjin", "cell": 5 } ],
+    "note": "新手引导：直道地图上唯一的黄巾兵，强度按关羽两刀内解决设计。"
   }
 ]

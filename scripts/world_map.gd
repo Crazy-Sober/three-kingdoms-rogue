@@ -128,6 +128,11 @@ func boss_pos() -> Vector2i:
 	return Vector2i(int(boss["row"]), int(boss["col"]))
 
 
+## 守关者的样式："boss"（默认：大图标，对话称"本层 boss"）；"minion"（普通小怪尺寸，按拦路敌人称呼）
+func boss_style() -> String:
+	return def.get("boss", {}).get("style", "boss")
+
+
 func is_boss(r: int, c: int) -> bool:
 	return has_boss() and boss_pos() == Vector2i(r, c)
 
@@ -137,9 +142,16 @@ func is_boss_revealed() -> bool:
 	return has_boss() and not boss_defeated and not has_fog(boss_pos().x, boss_pos().y)
 
 
-## 打赢 boss 战之后由上层调用：boss 消失，原格出现传送阵
+## 打赢 boss 战之后由上层调用：boss 消失，出口格出现传送阵
 func defeat_boss() -> void:
 	boss_defeated = true
+
+
+## 出口传送阵所在的格子：地图定义了 exit（比如引导直道把出口放在尽头）就用它，否则出口出现在 boss 原格
+func exit_pos() -> Vector2i:
+	if def.has("exit"):
+		return Vector2i(int(def["exit"][0]), int(def["exit"][1]))
+	return boss_pos()
 
 
 ## 下一张地图的 id；最后一章没有 next，返回空串

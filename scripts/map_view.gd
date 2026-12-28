@@ -129,7 +129,7 @@ func refresh() -> void:
 		icon.visible = show
 		if show:
 			_place_grounded(icon, to_screen(_tile_logical(int(ev["row"]), int(ev["col"]))), 4.0)
-	# 本层 boss：露脸时画一个比小怪大一圈的图标；被打败后换成它格上的传送阵（在 _draw 里画）
+	# 本层守关者：露脸时画图标（boss 比小怪大一圈，minion 样式同小怪）；被打败后换成出口格上的传送阵（在 _draw 里画）
 	if world.has_boss():
 		if boss_icon == null:
 			boss_icon = TextureRect.new()
@@ -141,6 +141,7 @@ func refresh() -> void:
 		var boss_general: String = world.data.battles[world.boss["battle"]]["enemy"][0]["general"]
 		boss_icon.texture = Sprites.texture_for(boss_general)
 		boss_icon.texture_filter = Sprites.filter_for(boss_general)
+		boss_icon.size = Vector2(SPRITE, SPRITE) if world.boss_style() == "minion" else Vector2(BOSS, BOSS)
 		var boss_show: bool = world.is_boss_revealed()
 		boss_icon.visible = boss_show
 		if boss_show:
@@ -211,9 +212,9 @@ func _draw() -> void:
 			var pts := _diamond(_tile_logical(t.x, t.y))
 			draw_polyline(_closed(pts), Color(GOLD, 0.7), 3.0)    # 四邻里能走的格子描金边
 	_draw_portal(_tile_logical(world.spawn.x, world.spawn.y), PORTAL)   # 出生点的入图传送阵
-	# 击败 boss 后，它原来的格子上出现一个金色传送阵：踩上去传去下一张图
+	# 击败守关者后，出口格上出现一个金色传送阵：踩上去传去下一张图（默认出口 = boss 原格，引导图另有 exit 定义）
 	if world.boss_defeated:
-		_draw_portal(_tile_logical(world.boss_pos().x, world.boss_pos().y), GOLD)
+		_draw_portal(_tile_logical(world.exit_pos().x, world.exit_pos().y), GOLD)
 	_draw_shadows()
 	_draw_clouds()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)   # 复位：纸底等背景不受放大影响

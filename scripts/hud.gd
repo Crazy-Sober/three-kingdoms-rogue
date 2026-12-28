@@ -132,6 +132,24 @@ func _build_pool() -> void:
 	pool_box.add_theme_constant_override("h_separation", 6)
 	pool_box.add_theme_constant_override("v_separation", 6)
 	add_child(pool_box)
+	_fill_pool()
+	# 开战按钮和武将池一行高：拥有的武将还只有一排卡片（5 人），和卡片对齐
+	start_btn = PixelSkin.button(Rect2(1152, TOP, 112, 76), "开战", PixelSkin.BUTTON_GREEN, 36, func(): host._start_battle())
+	add_child(start_btn)
+
+
+## 名单变化后重造卡片（以后招募/解锁、或自检里重置名单时用）：序号重新从当前名单取
+func rebuild_pool() -> void:
+	for child in pool_box.get_children():
+		pool_box.remove_child(child)
+		child.queue_free()
+	pool_btns.clear()
+	_fill_pool()
+
+
+## 按当前拥有名单把卡片铺进 pool_box
+func _fill_pool() -> void:
+	pool_ids = host.owned_generals.duplicate()
 	for i in pool_ids.size():
 		var id: String = pool_ids[i]
 		var g: Dictionary = data.generals[id]
@@ -165,9 +183,6 @@ func _build_pool() -> void:
 		card.pressed.connect(func(): host._on_pool_pressed(i))
 		pool_box.add_child(card)
 		pool_btns.append(card)
-	# 开战按钮和武将池一行高：拥有的武将还只有一排卡片（5 人），和卡片对齐
-	start_btn = PixelSkin.button(Rect2(1152, TOP, 112, 76), "开战", PixelSkin.BUTTON_GREEN, 36, func(): host._start_battle())
-	add_child(start_btn)
 
 
 func _build_end() -> void:

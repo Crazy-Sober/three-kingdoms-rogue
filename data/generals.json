@@ -8,5 +8,6 @@
   { "id": "yuejin",    "name": "乐进", "faction": "魏", "hp": 170, "speed": 25, "armor": 50,  "pen": 30, "skills": ["xiandeng", "xiaoyong"] },
   { "id": "yujin",     "name": "于禁", "faction": "魏", "hp": 250, "speed": 10, "armor": 100, "pen": 10, "skills": ["zhenjun"] },
   { "id": "zhanghe",   "name": "张郃", "faction": "魏", "hp": 190, "speed": 20, "armor": 60,  "pen": 20, "skills": ["qiaobian"] },
-  { "id": "xuhuang",   "name": "徐晃", "faction": "魏", "hp": 220, "speed": 15, "armor": 80,  "pen": 20, "skills": ["changqu"] }
+  { "id": "xuhuang",   "name": "徐晃", "faction": "魏", "hp": 220, "speed": 15, "armor": 80,  "pen": 20, "skills": ["changqu"] },
+  { "id": "huangjin",  "name": "黄巾兵", "faction": "黄巾", "hp": 60, "speed": 8, "armor": 10,  "pen": 0,  "skills": ["pikan"] }
 ]

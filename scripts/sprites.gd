@@ -30,6 +30,7 @@ const LOOKS := {
 	"yujin":      {"main": "2f4470", "trim": "8c95a6", "head": "full",   "weapon": "sword",  "broad": true},
 	"zhanghe":    {"main": "6f8fc0", "trim": "4f86c6", "head": "helmet", "beard": "short",  "weapon": "sword",  "cape": "4a3a78"},
 	"xuhuang":    {"main": "51708f", "trim": "e6b650", "head": "helmet", "beard": "short",  "weapon": "axe"},
+	"huangjin":   {"main": "c9a227", "trim": "8a6d1f", "head": "wrap",   "weapon": "spear",  "short": true},
 }
 
 static var _cache: Dictionary = {}

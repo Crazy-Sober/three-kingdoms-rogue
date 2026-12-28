@@ -86,7 +86,7 @@ var _map_busy := false           # 地图上小人挪动期间不接点击
 # recoverAfterBattle：继承队伍状态，战后回满血甲（占位，后续实现）
 var run_mode: String = "roguelike"
 var team_state: Array = []       # 跨战斗的玩家队伍状态：[{general, hp, armor, dmg_bonus, speed}]
-var owned_generals: Array = []   # 玩家拥有的武将 id（开局默认蜀国五将）。武将图鉴从这份名单读，以后加招募/解锁改这里
+var owned_generals: Array = []   # 玩家拥有的武将 id（开局只有关羽）。武将图鉴从这份名单读，以后加招募/解锁改这里
 var roster_layer: Control        # 武将图鉴：地图页右下角「武将」进去，看每名武将的当前状态
 var nav_box: VBoxContainer       # 图鉴选将栏的列表容器（每次打开图鉴按当前名单重建）
 var roster_avatars: Array = []   # 图鉴左下角的头像按钮，顺序和 owned_generals 一致
@@ -101,9 +101,7 @@ func _ready() -> void:
 	theme = PixelSkin.make_theme()
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST      # 像素图放大时保持清晰
 	data = GameData.new()
-	for id in data.general_order:
-		if data.generals[id]["faction"] == "蜀":
-			owned_generals.append(id)   # 初始拥有：蜀国五将；魏国武将暂不入队
+	owned_generals = ["guanyu"]   # 初始武将：只有关羽（引导直道开局）。以后加招募/解锁改这里
 	world_map = WorldMap.new()
 	world_map.setup(data, data.map_order[0])
 	_build()
@@ -800,7 +798,7 @@ func _to_map() -> void:
 
 
 func _map_hint() -> String:
-	return "点相邻格子移动，岩石挡路。亮着的是明雷；雾里藏着伏兵和 boss，击败 boss 通关。"
+	return world_map.def.get("hint", "点相邻格子移动，岩石挡路。亮着的是明雷；雾里藏着伏兵和 boss，击败 boss 通关。")
 
 
 ## 标题和提示回到战斗页的原位（地图页会把它们收进底部信息条）
@@ -855,7 +853,7 @@ func _try_move(delta: Vector2i) -> void:
 				return
 	map_view.refresh()
 	# 踩上击败 boss 后出现的传送阵：稍等一步让脚落地，然后传送
-	if world_map.boss_defeated and world_map.has_boss() and world_map.pos == world_map.boss_pos():
+	if world_map.boss_defeated and world_map.has_boss() and world_map.pos == world_map.exit_pos():
 		if not await _beat(0.45, _run_id):
 			_map_busy = false
 			return
@@ -923,8 +921,12 @@ func _show_boss_dialog(ev: Dictionary) -> void:
 	var names: Array = []
 	for e in def["enemy"]:
 		names.append(data.generals[e["general"]]["name"])
-	map_dialog.get_meta("title").text = "《%s》　本层 boss" % def["name"]
-	map_dialog.get_meta("info").text = "雾散开了——本层 boss「%s」就守在这里：%s。要决战，还是先撤退？撤退的话它不会消失，以后随时可以回来再战。" % [def["name"], "、".join(names)]
+	if world_map.boss_style() == "minion":
+		map_dialog.get_meta("title").text = "《%s》" % def["name"]
+		map_dialog.get_meta("info").text = "%s 拦在路中间。要打一场，还是先撤退？撤退的话他不会消失，随时可以回来再战。" % "、".join(names)
+	else:
+		map_dialog.get_meta("title").text = "《%s》　本层 boss" % def["name"]
+		map_dialog.get_meta("info").text = "雾散开了——本层 boss「%s」就守在这里：%s。要决战，还是先撤退？撤退的话它不会消失，以后随时可以回来再战。" % [def["name"], "、".join(names)]
 	map_dialog.get_meta("skip_btn").text = "撤退"
 	map_dialog.visible = true
 
@@ -957,7 +959,10 @@ func _start_map_battle(ev: Dictionary, ambush: bool = false, boss: bool = false)
 	if ambush:
 		hint_label.text = "中伏！《%s》的敌人就藏在雾里，快布阵迎战。" % data.battles[battle_id]["name"]
 	elif boss:
-		hint_label.text = "本层 boss 就在眼前！《%s》，布阵决战。" % data.battles[battle_id]["name"]
+		if world_map.boss_style() == "minion":
+			hint_label.text = "拦路的敌人就在眼前！《%s》，布阵迎战。" % data.battles[battle_id]["name"]
+		else:
+			hint_label.text = "本层 boss 就在眼前！《%s》，布阵决战。" % data.battles[battle_id]["name"]
 
 
 ## 结算面板的「返回地图」：事件在触发时就消失了；打输的惩罚是回出生点。
@@ -972,7 +977,10 @@ func _return_to_map() -> void:
 		world_map.defeat_boss()
 	_to_map()
 	if boss_won:
-		hint_label.text = "本层 boss 已被击败！它守着的格子上出现了传送阵，踩上去就能去下一层。"
+		if world_map.boss_style() == "minion":
+			hint_label.text = "拦路的敌人已被击败！尽头的传送阵开启了，踩上去就能去下一层。"
+		else:
+			hint_label.text = "本层 boss 已被击败！它守着的格子上出现了传送阵，踩上去就能去下一层。"
 
 
 ## 踩上 boss 格出现的传送阵：传去下一张地图（队伍状态照肉鸽规则带过去）；最后一章显示通关
@@ -1515,9 +1523,13 @@ func _show_end() -> void:
 	var has_next := false
 	var info: String
 	if from_map and _map_is_boss:
-		info = "《%s》　boss 战　打了 %d 个大回合　%s" % [data.battles[battle_id]["name"], battle.round_no,
-			"本层 boss 已被击败，原地上出现了传送阵。" if battle.winner == Battle.PLAYER
-			else "打输了：回到出生点，本层 boss 还在。"]
+		var minion: bool = world_map.boss_style() == "minion"
+		var tail: String
+		if battle.winner == Battle.PLAYER:
+			tail = "拦路的敌人已被击败，尽头的传送阵开启了。" if minion else "本层 boss 已被击败，原地上出现了传送阵。"
+		else:
+			tail = "打输了：回到出生点，拦路的敌人还在。" if minion else "打输了：回到出生点，本层 boss 还在。"
+		info = "《%s》　%s　打了 %d 个大回合　%s" % [data.battles[battle_id]["name"], "遭遇战" if minion else "boss 战", battle.round_no, tail]
 	elif from_map:
 		info = "《%s》　打了 %d 个大回合　%s" % [data.battles[battle_id]["name"], battle.round_no,
 			"这块格子安全了。" if battle.winner == Battle.PLAYER else "打输了：回到出生点，这里的敌人还在。"]

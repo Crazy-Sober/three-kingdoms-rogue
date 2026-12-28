@@ -30,7 +30,7 @@ func _run() -> void:
 	# 固定种子重生成一局，保证"雾下有岩石"的布局可复现
 	var w = main.world_map
 	w.rng.seed = 20261
-	w.setup(main.data, main.data.map_order[0])
+	w.setup(main.data, "test01")   # 截的是 9×9 测试图：有雾有岩石的完整观感
 	main.map_view._cloud_alpha.clear()   # 清掉旧浓度，让云直接到位，开局不闪
 	main.map_view.rebuild_clouds()
 	main.map_view.refresh()

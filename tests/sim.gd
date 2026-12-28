@@ -32,8 +32,8 @@ func _init() -> void:
 
 func _test_data(data) -> void:
 	print("数据表")
-	_check(data.general_order.size() == 10, "武将表应有 10 人，实际 %d" % data.general_order.size())
-	_check(data.skills.size() == 12, "技能表应有 12 个，实际 %d" % data.skills.size())
+	_check(data.general_order.size() == 11, "武将表应有 11 人（含黄巾兵），实际 %d" % data.general_order.size())
+	_check(data.skills.size() == 13, "技能表应有 13 个（含劈砍），实际 %d" % data.skills.size())
 	for id in data.general_order:
 		for s in data.generals[id]["skills"]:
 			_check(data.skills.has(s), "武将 %s 的技能 %s 不存在" % [id, s])
@@ -284,10 +284,19 @@ func _test_contract(data) -> void:
 func _test_map(data) -> void:
 	print("地图逻辑")
 	_check(data.map_order.size() >= 1, "maps.json 应至少有一张地图")
-	# 真实测试图的基本盘
+	# 引导直道在最前面：5×5 小岛，只有中间一列可走，守关的小兵压在路中间，出口在尽头
+	_check(data.map_order[0] == "zhengdao", "maps.json 第一张应是引导直道图")
+	var guide = WorldMap.new()
+	guide.setup(data, "zhengdao")
+	_check(guide.size == Vector2i(5, 5) and guide.spawn == Vector2i(4, 2), "直道应 5×5，出生在 (4,2)")
+	_check(guide.boss_style() == "minion" and guide.boss_pos() == Vector2i(2, 2), "直道的守关者应是路中间的小兵样式")
+	_check(guide.exit_pos() == Vector2i(0, 2), "直道的出口传送阵应在尽头 (0,2)")
+	_check(not guide.is_rock(4, 2) and not guide.is_rock(2, 2) and not guide.is_rock(0, 2)
+		and guide.is_rock(4, 1) and guide.is_rock(2, 3), "直道应只有中间一列可通行")
+	# 真实测试图的基本盘（按 id 锁定：第一张换成引导直道后它仍是 9×9 老图）
 	var real = WorldMap.new()
 	real.rng.seed = 2026
-	real.setup(data, data.map_order[0])
+	real.setup(data, "test01")
 	_check(real.size == Vector2i(9, 9) and real.spawn == Vector2i(4, 4), "测试地图应 9×9，出生在 (4,4)")
 	_check(real.rocks.size() >= 1, "测试地图应有岩石")
 	var fog_count := 0

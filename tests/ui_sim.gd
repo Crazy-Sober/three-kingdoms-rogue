@@ -121,6 +121,7 @@ func _reset_roster() -> void:
 	for id in main.data.general_order:
 		if main.data.generals[id]["faction"] == "蜀":
 			main.owned_generals.append(id)
+	main.hud.rebuild_pool()   # 卡片是按启动时的名单（现在只有关羽）造的：重置名单后跟着重造
 	main.team_state = []
 
 
@@ -167,7 +168,7 @@ func _test_map() -> void:
 	_reset_roster()
 	# 固定雾种子重开一局，再把雾全清掉：开局所有事件都是明雷，方便按坐标走
 	main.world_map.rng.seed = 7
-	main.world_map.setup(main.data, main.data.map_order[0])
+	main.world_map.setup(main.data, "test01")   # 走图测试固定在 9×9 的 test01 上做（按 id 锁定，第一张图换成引导直道也不影响）
 	for r in 9:
 		for c in 9:
 			main.world_map.fog[r][c] = false
@@ -273,7 +274,7 @@ func _test_map() -> void:
 	_check(main.world_map.event_at(4, 8).is_empty(), "弃战的事件也算消耗")
 	# 每局随机的雾：换个种子重开，雾应该有、出生点周围应该没有
 	main.world_map.rng.seed = 99
-	main.world_map.setup(main.data, main.data.map_order[0])
+	main.world_map.setup(main.data, "test01")
 	main._to_map()
 	await _settle(3)
 	var fog_count := 0
@@ -765,6 +766,7 @@ func _run() -> void:
 		["散兵", [["guanyu", 0, 2], ["zhangfei", 1, 1], ["zhaoyun", 2, 0]]],
 		["前盾后攻", [["zhaoyun", 0, 2], ["machao", 1, 0], ["zhangfei", 1, 1], ["huangzhong", 2, 0], ["guanyu", 2, 2]]],
 		["决战", [["guanyu", 0, 2], ["zhangfei", 1, 0], ["zhaoyun", 2, 2], ["machao", 2, 0], ["huangzhong", 1, 1]]],
+		["拦路黄巾兵", [["guanyu", 1, 1]]],
 	]
 	_check(plan.size() == main.data.battle_order.size(), "自检里的关卡清单和 battles.json 的关卡数不一致")
 	for item in plan:
