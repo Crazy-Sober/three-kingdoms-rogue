@@ -103,6 +103,8 @@ func _auto_step() -> void:
 				if u.def_id != "guanyu":
 					main._on_cell_pressed(u.side, u.row, u.col)
 					return
+		"pick_info":
+			main._on_go_pressed()            # 信息面板：点「出手」进选技能
 		"pick_skill":
 			if main.selected_unit.def_id != "guanyu":
 				main._on_skill_pressed(main.selected_unit.skills[0])
@@ -138,12 +140,14 @@ func _run() -> void:
 	_check(await _wait_state("pick_unit"), "开战后应当轮到我方选武将")
 	await _settle()
 
-	main._on_cell_pressed(PL, 1, 1)                  # 点关羽：展示区换成他
+	main._on_cell_pressed(PL, 1, 1)                  # 点关羽：打开他的信息面板
 	await _settle()
-	_check(main.hud.stage_actor.id == "guanyu", "展示区应当显示关羽，实际 %s" % main.hud.stage_actor.id)
+	_check(main.ui_state == "pick_info" and main.hud.go_btn.visible, "点关羽应打开信息面板，上面有「出手」按钮")
+	_check(main.hud.stage_actor.id == "guanyu", "信息面板应当显示关羽的立绘，实际 %s" % main.hud.stage_actor.id)
 	_check(not main.hud.stage_actor.flipped, "展示区的关羽应当朝右")
-	await _roll("a_stage_idle", 0.5)
+	await _roll("a_info", 0.5)
 
+	main._on_go_pressed()                            # 点「出手」：进选技能
 	main._on_skill_pressed("wusheng")                # 武圣
 	await _roll("b_cast", 2.8)
 	var mine = _guanyu()
@@ -161,6 +165,7 @@ func _run() -> void:
 	_check(main.ui_state == "pick_unit" and main.battle.selectable_units().has(mine), "下一回合应当又轮到关羽出手")
 	await _settle()
 	main._on_cell_pressed(PL, 1, 1)
+	main._on_go_pressed()                            # 信息面板上点「出手」
 	main._on_skill_pressed("nuzhan")                 # 怒斩：默认目标，不用再点
 	await _roll("c_slash", 2.4)
 	var hurt := false

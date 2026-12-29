@@ -11,7 +11,7 @@ const CARD := Vector2(220, 76)
 const PICKED := Color("5c4b1c")          # 选中、可以点的时候的金色底
 const FOE_BUTTON := Color("7a2f26")
 # 还没选武将时，展示区里显示的操作指引
-const GUIDE := "1　点一名高亮的我方武将\n2　点右下角的技能出手；需要选目标时再点敌人\n3　鼠标停在武将或技能上，能看到说明和会打到谁"
+const GUIDE := "1　点一名武将：看他的状态和技能\n2　能出手的武将点「出手」，再点技能就能攻击；要选目标时再点敌人\n3　鼠标停在武将或技能上，能看到说明和会打到谁"
 const GUIDE_TIP := "觉得慢可以点左上角加速；想重来点右上角「重新布阵」。"
 
 var data                       # GameData
@@ -32,6 +32,7 @@ var guide_label: Label
 var guide_tip: Label
 var guide_caption: Label
 var skill_box: HBoxContainer   # 当前武将的技能按钮
+var go_btn: Button             # 信息面板上的「出手」：点了才进入选技能
 var back_btn: Button
 var desc_label: Label
 var end_center: Control
@@ -109,6 +110,11 @@ func _build_stage() -> void:
 	skill_box.position = Vector2(158, 47)
 	skill_box.add_theme_constant_override("separation", 6)
 	board.add_child(skill_box)
+	# 信息面板上的「出手」：看完信息、确认要出手时点它，切换成技能按钮。
+	# 放在技能那排的右端（和上面的「返回」对齐成一列），说明文字从左边让开它
+	go_btn = PixelSkin.button(Rect2(528, 47, 124, 40), "出手", PixelSkin.BUTTON_GREEN, 24, func(): host._on_go_pressed())
+	go_btn.visible = false
+	board.add_child(go_btn)
 	back_btn = PixelSkin.button(Rect2(528, 0, 124, 36), "返回", PixelSkin.BUTTON_GREY, 24, func(): host._on_back_pressed())
 	board.add_child(back_btn)
 	desc_label = PixelSkin.label(Rect2(158, 91, 496, 54), 12, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT)
@@ -399,8 +405,51 @@ func show_unit(u, with_skills: bool = true) -> void:
 		b.mouse_exited.connect(func(): host._on_skill_unhover(id))
 		skill_box.add_child(b)
 	back_btn.visible = false
+	go_btn.visible = false
 	set_skills_visible(with_skills)
 	set_desc("")
+
+
+## 信息面板：点武将时显示他的当前状态和技能说明。can_go = 他能出手，面板上摆「出手」按钮
+func show_info(u, can_go: bool) -> void:
+	stage_panel.visible = true
+	stage_frame.visible = true
+	stage_actor.visible = true
+	stage_title.visible = true
+	stage_stats.visible = true
+	guide_label.visible = false
+	guide_tip.visible = false
+	guide_caption.visible = false
+	stage_actor.show_same(u.def_id, u.side == 1, Vector2(128, 128))
+	stage_title.text = "%s（%s）" % [u.name, "我方" if u.side == 0 else "敌方"]
+	var g: Dictionary = data.generals[u.def_id]
+	var stats: String = "血 %d/%d　护甲 %d　穿甲 %d　速度 %d" % [u.hp, u.max_hp, u.armor, g["pen"], u.speed]
+	if u.dmg_bonus > 0:
+		stats += "　伤害 +%d" % u.dmg_bonus
+	if u.speed > u.base_speed:
+		stats += "（速度 +%d）" % (u.speed - u.base_speed)
+	if u.resting:
+		stats += "　休整中"
+	elif u.acted:
+		stats += "　已行动"
+	stage_stats.text = stats
+	for child in skill_box.get_children():
+		skill_box.remove_child(child)
+		child.queue_free()
+	skill_box.visible = false
+	back_btn.visible = false
+	go_btn.visible = can_go
+	set_skills_visible(false)
+	if can_go:
+		# 说明文字让开右边的「出手」按钮：窄一截，从按钮左边一直排下去
+		desc_label.position = Vector2(158, 47)
+		desc_label.size = Vector2(356, 97)
+	# 技能说明放进说明区（这时候说明区是大号的），一行一个技能
+	var lines: Array = []
+	for id in u.skills:
+		var sk: Dictionary = data.skills[id]
+		lines.append("【%s】%s" % [sk["name"], sk["desc"]])
+	set_desc("\n".join(lines) if lines.size() > 0 else "（这名武将没有技能）")
 
 
 ## 展示台上的武将跟着做一个动作：kind 是技能类型（见 scripts/actor.gd 的 play）。
@@ -429,6 +478,7 @@ func show_idle() -> void:
 		child.queue_free()
 	skill_box.visible = false
 	back_btn.visible = false
+	go_btn.visible = false
 	set_desc("")
 
 

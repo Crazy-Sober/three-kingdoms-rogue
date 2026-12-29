@@ -1,7 +1,8 @@
 extends Button
-## 九宫格里的一格：自己的武将、血条、各种高亮和小动效都在这里，主界面只管下指令。
+## 九宫格里的一格：一个站在场地上的武将，和他的血条、各种高亮、小动效都在这里，主界面只管下指令。
 ## 格子里的武将是一个 Actor（scripts/actor.gd）：它负责武将长什么样、会哪些动作；
-## 这里只管"这一格"的事：什么时候出手、挨打、倒下，以及血条数字怎么滑。
+## 这里只管"这一格"的事：什么时候出手、挨打、倒下，以及血条怎么滑。
+## 摆放位置（左右对峙、近大远小）在 scripts/battle_stage.gd。
 
 signal hovered(cell)       # 鼠标移进来（主界面用它预览"会打到谁"）
 signal unhovered(cell)
@@ -12,11 +13,17 @@ const Actor = preload("res://scripts/actor.gd")
 
 const W := 136
 const H := 144
-const RIG_HOME := Vector2(28, 14)       # 小人方框左上角在格子里的位置
+const GROUND := Vector2(68, 100)        # 地面点：武将的脚底（= battle_stage 给的锚点）
+const RIG_HOME := Vector2(28, 20)       # 小人方框左上角：框底边中心正好压在地面点上
 const SPRITE_BOX := Vector2(80, 80)     # 小人最多占多大
-const BAR := Rect2(10, 119, 116, 8)
+const BAR_HP := Rect2(28, -26, 80, 8)   # 头顶的血条
+const BAR_AR := Rect2(28, -14, 80, 8)   # 头顶的护甲条
+const ARMOR_FILL := Color("7d9cc4")     # 护甲条的填充色：冷色的铁灰蓝，和血量的红绿区分开
+const SETUP_SQUARE := Rect2(20, 56, 96, 88)   # 布阵时脚下闪烁的方格：以地面点为中心，向前留出一点
+const SETUP_LINE := Color("d2b084")           # 布阵方格的线色：淡淡的沙金色
 
-## 各种状态下格子的底色和小人的染色。底色是空的表示用本方平时的颜色。
+## 各种状态下小人的染色。格子本身不再有底板（武将直接站在地面上），
+## 状态提示走脚下的光圈，那是后续步骤要加的。
 const MODES := {
 	"":       {"slab": "",       "body": Color.WHITE},
 	"select": {"slab": "5c4b1c", "body": Color.WHITE},            # 可以出手、可以点
@@ -26,7 +33,7 @@ const MODES := {
 	"rest":   {"slab": "45335e", "body": Color(0.85, 0.75, 1.0)}, # 休整中
 	"acted":  {"slab": "23212b", "body": Color(0.55, 0.55, 0.6)}, # 已经行动过
 }
-const LIT_EMPTY := "4a4022"             # 布阵时可以放人的空格子
+const LIT_EMPTY := "4a4022"             # 布阵时可以放人的空格子（脚下闪烁的方格用）
 
 var side: int = 0
 var row: int = 0
@@ -37,19 +44,21 @@ var shown_hp: int = 0          # 画面上的数字。规则一次就把整手�
 var shown_armor: int = 0
 var mode: String = ""          # 见 MODES 的键
 var empty_lit: bool = false    # 空格子：现在能不能往里放人
+var in_setup: bool = false     # 布阵阶段中（我方）：脚下画慢慢闪烁的方格
 var mark_on: bool = false      # 头顶挂不挂"轮到你出手"的箭头
 
 var rig: Node2D                # 小人的方框。冲刺、震动时整体移动它
 var actor                      # Actor：这一格里的武将（形象和动作都在它那儿）
-var status_label: Label
 var name_label: Label
-var bar_back: ColorRect
-var bar_fill: ColorRect
-var hp_label: Label
+var bar_tags: Array = []       # 血条、甲条开头的那两个小字，跟着头顶信息一起显示/隐藏
+var bar_hp_back: ColorRect
+var bar_hp_fill: ColorRect
+var bar_ar_back: ColorRect
+var bar_ar_fill: ColorRect
 var mark: TextureRect
 var _tween: Tween
 var _drain: Tween
-var _slab_key: String = ""
+var _hovered := false            # 鼠标悬在上面（后续步骤用它做悬停反馈）
 var _phase: float = 0.0
 var _dying := false            # 正在播阵亡动画
 var _home_index := -1          # 播阵亡动画时这一格会被挪到最后画（倒下的身体要压在邻格上面），记下原来的位置
@@ -67,8 +76,17 @@ func _ready() -> void:
 	custom_minimum_size = Vector2(W, H)
 	size = Vector2(W, H)
 	tooltip_text = ""
-	mouse_entered.connect(func(): hovered.emit(self))
-	mouse_exited.connect(func(): unhovered.emit(self))
+	# 武将直接站在地面上，格子没有底板卡片：按钮的四态样式全清空，影子由 _draw 画在地上
+	for st in ["normal", "hover", "pressed", "disabled", "focus"]:
+		add_theme_stylebox_override(st, StyleBoxEmpty.new())
+	mouse_entered.connect(func():
+		_hovered = true
+		queue_redraw()
+		hovered.emit(self))
+	mouse_exited.connect(func():
+		_hovered = false
+		queue_redraw()
+		unhovered.emit(self))
 
 	rig = Node2D.new()
 	rig.position = RIG_HOME
@@ -78,31 +96,88 @@ func _ready() -> void:
 
 	mark = TextureRect.new()
 	mark.texture = Sprites.arrow_texture()
-	mark.position = Vector2(57, -20)
-	mark.custom_minimum_size = Vector2(22, 14)
-	mark.size = Vector2(22, 14)
+	mark.position = Vector2(60, -58)
+	mark.custom_minimum_size = Vector2(16, 10)
+	mark.size = Vector2(16, 10)
 	mark.stretch_mode = TextureRect.STRETCH_SCALE
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(mark)
 
-	status_label = PixelSkin.label(Rect2(2, -1, 132, 16), 12, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.GOLD)
-	add_child(status_label)
-	name_label = PixelSkin.label(Rect2(0, 92, W, 26), 24, HORIZONTAL_ALIGNMENT_CENTER)
+	# 头顶只留名字和两条能量条（血、甲）；具体数字和状态在鼠标提示里，点击查看的面板后续步骤加
+	name_label = PixelSkin.label(Rect2(0, -46, W, 26), 24, HORIZONTAL_ALIGNMENT_CENTER)
 	add_child(name_label)
-	bar_back = ColorRect.new()
-	bar_back.position = BAR.position
-	bar_back.size = BAR.size
-	bar_back.color = PixelSkin.EDGE_DARK
-	bar_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bar_back)
-	bar_fill = ColorRect.new()
-	bar_fill.position = BAR.position + Vector2(1, 1)
-	bar_fill.size = Vector2(BAR.size.x - 2, BAR.size.y - 2)
-	bar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(bar_fill)
-	hp_label = PixelSkin.label(Rect2(0, 126, W, 18), 12, HORIZONTAL_ALIGNMENT_CENTER)
-	add_child(hp_label)
+	bar_hp_back = ColorRect.new()
+	bar_hp_back.position = BAR_HP.position
+	bar_hp_back.size = BAR_HP.size
+	bar_hp_back.color = PixelSkin.EDGE_DARK
+	bar_hp_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar_hp_back)
+	bar_hp_fill = ColorRect.new()
+	bar_hp_fill.position = BAR_HP.position + Vector2(1, 1)
+	bar_hp_fill.size = Vector2(BAR_HP.size.x - 2, BAR_HP.size.y - 2)
+	bar_hp_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar_hp_fill)
+	bar_ar_back = ColorRect.new()
+	bar_ar_back.position = BAR_AR.position
+	bar_ar_back.size = BAR_AR.size
+	bar_ar_back.color = PixelSkin.EDGE_DARK
+	bar_ar_back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar_ar_back)
+	bar_ar_fill = ColorRect.new()
+	bar_ar_fill.position = BAR_AR.position + Vector2(1, 1)
+	bar_ar_fill.size = Vector2(BAR_AR.size.x - 2, BAR_AR.size.y - 2)
+	bar_ar_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bar_ar_fill)
+	# 两条能量条开头各一个"血"/"甲"的小字，不细看数字也知道哪条是什么
+	bar_tags = [
+		PixelSkin.label(Rect2(8, -27, 18, 12), 10, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "血"),
+		PixelSkin.label(Rect2(8, -15, 18, 12), 10, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "甲"),
+	]
+	for n in bar_tags:
+		add_child(n)
 	sync(null)
+
+
+func _draw() -> void:
+	# 有武将（或正在倒下）时先垫一片椭圆影子，武将才像站在地面上
+	if unit != null or _dying:
+		draw_colored_polygon(_ellipse(GROUND + Vector2(0, 3), 30, 10), Color(0.06, 0.04, 0.04, 0.42))
+	# 脚下的光圈（贴着地面的椭圆）：会被打到的红、已经选中的金、选目标时能点的淡灰。
+	# 平时什么都不画，战场干干净净
+	if mode == "target" or mode == "chosen" or mode == "option":
+		var ring := PixelSkin.RED if mode == "target" else (PixelSkin.GOLD if mode == "chosen" else Color("9a9384"))
+		var pts := _ellipse(GROUND + Vector2(0, 3), 36, 14)
+		draw_colored_polygon(pts, Color(ring, 0.15))
+		draw_polyline(_closed_pts(pts), Color(ring, 0.75), 2.0)
+	# 布阵方格：淡淡的、慢慢闪烁的方框，只有我方布阵阶段才有。
+	# 手里选了武将时空位亮一些（提示"放这里"），放了人的暗一些（这里有人了）
+	if in_setup:
+		var blink := 0.5 + 0.5 * sin(_phase * 2.2)
+		var a := 0.16 + 0.14 * blink       # 没选武将：全排都很淡地闪
+		if empty_lit:
+			a = 0.35 + 0.30 * blink        # 选了武将：空位亮起来，提示"放这里"
+		elif unit != null:
+			a = 0.30                       # 放了人的位置：固定一个暗框
+		draw_rect(SETUP_SQUARE, Color(SETUP_LINE, a), false, 2.0)
+
+
+func _ellipse(center: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 24:
+		var a := TAU * i / 24.0
+		pts.append(center + Vector2(cos(a) * rx, sin(a) * ry))
+	return pts
+
+
+func _closed_pts(pts: PackedVector2Array) -> PackedVector2Array:
+	var out := pts.duplicate()
+	out.append(pts[0])
+	return out
+
+
+## 武将头顶在父层（战场层）坐标系里的位置：飘字、提示都锚到这里，随格子的远近缩放
+func head_pos() -> Vector2:
+	return position + pivot_offset + (Vector2(68, -30) - pivot_offset) * scale
 
 
 ## 让这一格显示武将 u（传 null 就是空格子）。数字直接跳到武将当前的数值。
@@ -128,56 +203,39 @@ func sync(u) -> void:
 	refresh()
 
 
-## 按 unit 和 mode 重画文字、血条和染色。不改数字，也不打断正在播的动画。
+## 按 unit 和 mode 重画名字、血条和染色。不改数字，也不打断正在播的动画。
 func refresh() -> void:
 	if unit != null and not unit.alive:
 		return                         # 正在倒下：交给动画收尾
-	if unit == null and _dying:
-		return                         # 已经空了，但阵亡动画还没放完：底色先别换
 	var has: bool = unit != null
 	if has:
-		_use_slab(_side_slab() if mode == "" else str(MODES[mode]["slab"]))
-		self_modulate = Color.WHITE
 		actor.tint(MODES[mode]["body"])
-		status_label.text = _status_text()
-		status_label.add_theme_color_override("font_color", _status_color())
 		name_label.text = unit.name
 		_show_numbers()
 		tooltip_text = _tooltip()
 	else:
-		_use_slab(LIT_EMPTY if empty_lit else PixelSkin.SLAB_EMPTY.to_html())
-		self_modulate = Color.WHITE if empty_lit else Color(0.5, 0.5, 0.56)
 		tooltip_text = ""
-	for n in [status_label, name_label, bar_back, bar_fill, hp_label]:
+	for n in [name_label, bar_hp_back, bar_hp_fill, bar_ar_back, bar_ar_fill] + bar_tags:
 		n.visible = has
 	mark.visible = mark_on and has
+	queue_redraw()
 
 
 func _hide_info() -> void:
-	for n in [status_label, name_label, bar_back, bar_fill, hp_label, mark]:
+	for n in [name_label, bar_hp_back, bar_hp_fill, bar_ar_back, bar_ar_fill, mark] + bar_tags:
 		n.visible = false
 	tooltip_text = ""
 
 
-func _side_slab() -> String:
-	return PixelSkin.SLAB_PLAYER.to_html() if side == 0 else PixelSkin.SLAB_ENEMY.to_html()
-
-
-func _use_slab(key: String) -> void:
-	if key == _slab_key:
-		return
-	_slab_key = key
-	var base := Color(key)
-	for st in ["normal", "pressed", "disabled", "focus"]:
-		add_theme_stylebox_override(st, PixelSkin.box(base))
-	add_theme_stylebox_override("hover", PixelSkin.box(base.lightened(0.14)))   # 鼠标移上去亮一点：这里能点
-
-
 func _show_numbers() -> void:
-	hp_label.text = "%d/%d　甲%d　速%d" % [maxi(0, shown_hp), unit.max_hp, shown_armor, unit.speed]
-	var ratio := clampf(float(shown_hp) / float(maxi(1, unit.max_hp)), 0.0, 1.0)
-	bar_fill.size.x = floorf((BAR.size.x - 2.0) * ratio / 2.0) * 2.0      # 吸成 2 的整数倍，像素风
-	bar_fill.color = PixelSkin.GREEN if ratio > 0.5 else (PixelSkin.GOLD if ratio > 0.25 else PixelSkin.RED)
+	var g: Dictionary = data.generals[unit.def_id]
+	var max_armor: int = maxi(1, int(g["armor"]))
+	var hp_ratio := clampf(float(shown_hp) / float(maxi(1, unit.max_hp)), 0.0, 1.0)
+	bar_hp_fill.size.x = floorf((BAR_HP.size.x - 2.0) * hp_ratio / 2.0) * 2.0   # 吸成 2 的整数倍，像素风
+	bar_hp_fill.color = PixelSkin.GREEN if hp_ratio > 0.5 else (PixelSkin.GOLD if hp_ratio > 0.25 else PixelSkin.RED)
+	var ar_ratio := clampf(float(maxi(0, shown_armor)) / float(max_armor), 0.0, 1.0)
+	bar_ar_fill.size.x = floorf((BAR_AR.size.x - 2.0) * ar_ratio / 2.0) * 2.0
+	bar_ar_fill.color = ARMOR_FILL
 
 
 func _status_text() -> String:
@@ -201,11 +259,14 @@ func _status_color() -> Color:
 	return PixelSkin.GOLD
 
 
-## 鼠标停在这里时显示的说明
+## 鼠标停在这里时显示的说明：血量、状态这些平时不上画面的信息都在这里
 func _tooltip() -> String:
 	var g: Dictionary = data.generals[unit.def_id]
 	var lines: Array = ["%s（%s）" % [unit.name, "我方" if side == 0 else "敌方"],
 		"血 %d/%d　护甲 %d　穿甲 %d　速度 %d" % [maxi(0, shown_hp), unit.max_hp, shown_armor, g["pen"], unit.speed]]
+	var st := _status_text()
+	if st != "":
+		lines.append(st)
 	for id in unit.skills:
 		var sk: Dictionary = data.skills[id]
 		lines.append("%s：%s" % [sk["name"], sk["desc"]])
@@ -364,9 +425,11 @@ func _set_shown(hp: int, armor: int) -> void:
 		_show_numbers()
 
 
-## 头顶的箭头一跳一跳。（小人的呼吸在 actor 里）
+## 头顶的箭头一跳一跳；布阵方格慢慢闪烁。（小人的呼吸在 actor 里）
 func _process(delta: float) -> void:
+	_phase += delta
+	if in_setup:
+		queue_redraw()            # 方格在闪：布阵阶段每帧重画一次
 	if rig == null or not rig.visible:
 		return
-	_phase += delta
-	mark.position.y = -20.0 + (0.0 if fmod(_phase, 0.6) < 0.3 else -3.0)
+	mark.position.y = -58.0 + (0.0 if fmod(_phase, 0.6) < 0.3 else -3.0)

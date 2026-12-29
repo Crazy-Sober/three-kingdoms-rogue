@@ -254,7 +254,7 @@ func _test_map() -> void:
 	while main.ui_state != "over" and guard < 20000:
 		await process_frame
 		guard += 1
-		if main.ui_state == "pick_unit" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
+		if main.ui_state == "pick_unit" or main.ui_state == "pick_info" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
 			if not await _auto_step(guard):
 				break
 	_check(main.ui_state == "over" and main.end_label.text == "胜利", "伏击战应打胜，实际「%s」" % main.end_label.text)
@@ -370,7 +370,7 @@ func _test_boss() -> void:
 	while main.ui_state != "over" and guard < 20000:
 		await process_frame
 		guard += 1
-		if main.ui_state == "pick_unit" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
+		if main.ui_state == "pick_unit" or main.ui_state == "pick_info" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
 			if not await _auto_step(guard):
 				break
 	_check(main.ui_state == "over" and main.end_label.text == "胜利",
@@ -543,6 +543,11 @@ func _auto_step(guard: int) -> bool:
 			if pool.is_empty():
 				return false
 			await _click_unit(pool[0])
+		"pick_info":
+			# 点开的武将信息面板：点「出手」才进选技能
+			if not main.hud.go_btn.visible:
+				return false
+			await _click(main.hud.go_btn)
 		"pick_skill":
 			var skills: Array = main.selected_unit.skills
 			await _click(_skill_button(guard % skills.size()))
@@ -587,7 +592,7 @@ func _play(level_name: String, lineup: Array) -> Dictionary:
 		guard += 1
 		if main.ui_state == "pick_unit":
 			_check_sync("《%s》" % level_name)      # 轮到玩家时，画面应该已经跟着事件追上了实际数值
-		if main.ui_state == "pick_unit" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
+		if main.ui_state == "pick_unit" or main.ui_state == "pick_info" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
 			if not await _auto_step(guard):
 				stuck = true
 				break
@@ -610,7 +615,10 @@ func _test_preview() -> void:
 		await process_frame
 		guard += 1
 	await _click_unit(main.battle.grid[main.Battle.PLAYER][1][1])       # 关羽
-	_check(main.ui_state == "pick_skill" and main.selected_unit.def_id == "guanyu", "点关羽后应进入选技能，停在 %s" % main.ui_state)
+	_check(main.ui_state == "pick_info" and main.viewing_unit.def_id == "guanyu", "点关羽后应先看他的信息，停在 %s" % main.ui_state)
+	_check(main.hud.go_btn.visible, "能出手的我方武将，信息面板上应有「出手」按钮")
+	await _click(main.hud.go_btn)
+	_check(main.ui_state == "pick_skill" and main.selected_unit.def_id == "guanyu", "点「出手」后应进入选技能，停在 %s" % main.ui_state)
 	main._on_skill_hover("wusheng")                                      # 用在自己身上的技能：场上没有目标可标
 	_check(main._preview.is_empty(), "武圣没有目标，不应标出会被打到的格子")
 	main._on_skill_hover("nuzhan")                                       # 怒斩：标出同排最前面的敌人
@@ -625,7 +633,7 @@ func _test_preview() -> void:
 		guard += 1
 		if main.ui_state == "pick_skill" and main.selected_unit.def_id == "huangzhong":
 			break
-		if main.ui_state == "pick_unit" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
+		if main.ui_state == "pick_unit" or main.ui_state == "pick_info" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
 			await _auto_step(guard)
 	_check(main.ui_state == "pick_skill" and main.selected_unit.def_id == "huangzhong", "应轮到黄忠选技能，停在 %s" % main.ui_state)
 	main._on_skill_hover("liegong")
@@ -797,7 +805,9 @@ func _test_actor() -> void:
 	# 点关羽：展示区显示他。放武圣，格子里的小人和展示区一起做施法的动作
 	var stage = main.hud.stage_actor
 	await _click_unit(mine.unit)
-	_check(main.ui_state == "pick_skill", "点关羽后应进入选技能，停在 %s" % main.ui_state)
+	_check(main.ui_state == "pick_info" and main.viewing_unit == mine.unit, "点关羽后应先看他的信息，停在 %s" % main.ui_state)
+	await _click(main.hud.go_btn)
+	_check(main.ui_state == "pick_skill", "点「出手」后应进入选技能，停在 %s" % main.ui_state)
 	_check(stage.visible and stage.id == "guanyu" and stage.is_rig and not stage.flipped and stage.box == Vector2(128, 128),
 		"展示区应显示朝右的关羽（128 大小）")
 	var cast_btn := _find_button(main.hud, "武圣")
@@ -813,7 +823,7 @@ func _test_actor() -> void:
 		guard += 1
 		if main.ui_state == "over" or (main.ui_state == "pick_unit" and main.battle.selectable_units().has(mine.unit)):
 			break
-		if main.ui_state == "pick_unit" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
+		if main.ui_state == "pick_unit" or main.ui_state == "pick_info" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
 			await _auto_step(guard)
 	_check(mine.unit.dmg_bonus > 0, "武圣放完，关羽的伤害应加上去，实际 +%d" % mine.unit.dmg_bonus)
 	_check(not mine.actor.is_busy() and not stage.is_busy(), "武圣放完，格子里和展示区的关羽应回到站姿")
@@ -823,6 +833,7 @@ func _test_actor() -> void:
 	_check(main.ui_state == "pick_unit", "下一回合应又轮到关羽出手，停在 %s" % main.ui_state)
 	if main.ui_state == "pick_unit":
 		await _click_unit(mine.unit)
+		await _click(main.hud.go_btn)          # 信息面板上点「出手」才进选技能
 		await _click(_find_button(main.hud, "怒斩"))
 		guard = 0
 		while main.ui_state != "pick_unit" and main.ui_state != "over" and guard < 20000:

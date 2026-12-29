@@ -16,14 +16,9 @@ const Hud = preload("res://scripts/hud.gd")
 const WorldMap = preload("res://scripts/world_map.gd")
 const MapView = preload("res://scripts/map_view.gd")
 const SaveSystem = preload("res://scripts/save_system.gd")
+const Stage = preload("res://scripts/battle_stage.gd")
 
-# 布局
-const CELL_W := 136
-const CELL_H := 144
-const GRID_Y := 84
-const LEFT_X := 112       # 我方九宫格左上角的横坐标
-const RIGHT_X := 760      # 敌方九宫格左上角的横坐标
-const ROW_NAMES := ["上排", "中排", "下排"]
+# 布局：阵地的位置和间距全部在 scripts/battle_stage.gd，这里只引用
 const SPEEDS := [1.0, 2.0, 4.0]
 
 signal action_done
@@ -63,8 +58,9 @@ var next_btn: Button          # 结算面板里的"下一关"
 var battle_id: String = ""       # 当前关卡
 var setup_units: Array = []      # 布阵阶段：[{general, row, col}]
 var pool_selected: int = -1
-var ui_state: String = "map"     # title / slots / map / select / setup / pick_unit / pick_skill / pick_target / busy / over
-var selected_unit               # 当前选中的我方武将
+var ui_state: String = "map"     # title / slots / map / select / setup / pick_unit / pick_info / pick_skill / pick_target / busy / over
+var selected_unit               # 当前选中的我方武将（即将出手的那一个）
+var viewing_unit                # 信息面板里正在查看的武将（还没决定出手）
 var pending_skill_id: String = ""
 var pending_choice: Dictionary = {}
 var _kind: String = ""           # 正在让玩家多做的那一步选择
@@ -134,47 +130,44 @@ func _wait(seconds: float) -> void:
 func _build() -> void:
 	var bg := TextureRect.new()
 	bg.texture = ImageTexture.create_from_image(FieldBg.make())
+	bg.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR   # 背景是 1280×720 原生画的：窗口缩放时平滑插值，不要像素放大
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
-	# 战场：装在一个容器里，震屏时整体移动
+	# 战场：装在一个容器里，震屏时整体移动。背景（黄昏战场 + 地面）是 field_bg.gd 的一张图，
+	# 这里只摆 18 个格子：武将直接站在场地上，没有底板。位置和近大远小的缩放都从 battle_stage 来，
+	# 缩放的轴心是脚底（UnitCell.GROUND）——武将变大变小时脚底不挪窝。
+	# 添加顺序是 远排 → 近排，所以近排的武将和他头顶的字自然画在远排上面
 	field_layer = Control.new()
 	field_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	field_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(field_layer)
-	for strip in [[Vector2(637, GRID_Y), Vector2(6, CELL_H * 3), PixelSkin.EDGE_DARK], [Vector2(638, GRID_Y), Vector2(4, CELL_H * 3), PixelSkin.EDGE_LIGHT]]:
-		var divider := ColorRect.new()
-		divider.position = strip[0]
-		divider.size = strip[1]
-		divider.color = strip[2]
-		divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		field_layer.add_child(divider)
 
 	for side in 2:
 		cell_btns.append([])
 		var mine: bool = side == Battle.PLAYER
-		var col_names: Array = ["后排", "中列", "前排"] if mine else ["前排", "中列", "后排"]
-		var head_x: int = LEFT_X if mine else RIGHT_X
 		var tag_rect := Rect2(16, 44, 100, 36) if mine else Rect2(1164, 44, 100, 36)
 		field_layer.add_child(PixelSkin.label(tag_rect, 24, HORIZONTAL_ALIGNMENT_LEFT if mine else HORIZONTAL_ALIGNMENT_RIGHT,
 			PixelSkin.GREEN if mine else PixelSkin.RED, "我方" if mine else "敌方"))
-		for s in 3:
-			field_layer.add_child(PixelSkin.label(Rect2(head_x + s * CELL_W, 46, CELL_W, 14), 12, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.TEXT_DIM, col_names[s]))
 		for r in 3:
-			var row_rect := Rect2(72, 0, 36, 16) if mine else Rect2(1172, 0, 36, 16)
-			row_rect.position.y = GRID_Y + r * CELL_H + 22
-			field_layer.add_child(PixelSkin.label(row_rect, 12, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.TEXT_DIM, ROW_NAMES[r]))
 			cell_btns[side].append([])
 			for c in 3:
 				var cell := UnitCell.new(side, r, c)
 				cell.data = data
-				cell.position = Vector2(_grid_x(side, c), GRID_Y + r * CELL_H)
+				cell.position = Stage.anchor(side, r, c) - UnitCell.GROUND   # 脚底对准 battle_stage 给的地面点
+				cell.pivot_offset = UnitCell.GROUND                          # 缩放轴心 = 脚底
+				cell.scale = Vector2.ONE * Stage.row_scale(r)                # 近大远小：远排约为近排的八成
 				cell.pressed.connect(_on_cell_pressed.bind(side, r, c))
 				cell.hovered.connect(_on_cell_hover)
 				cell.unhovered.connect(_on_cell_unhover)
 				field_layer.add_child(cell)
 				cell_btns[side][r].append(cell)
+
+	# 遮挡关系：远的先画、近的后画。把格子按排深重排一遍（阵亡动画的 _raise 以这个顺序为基准）
+	for row in 3:
+		for side in 2:
+			field_layer.move_child(cell_btns[side][row][0], -1)
 
 	# 地图界面：盖住战场，但在顶栏、提示行、结算层下面（选关按钮、标题、提示都要露出来）
 	map_layer = Control.new()
@@ -270,11 +263,6 @@ func _build() -> void:
 	_build_slots()   # 存档界面最后添加：盖在所有界面上面
 
 	_build_title()   # 标题界面再盖一层：启动时它是最上面的
-
-
-## 列号 0 是前排，也就是靠中间分界线的那一列，所以两边的格子要镜像着排
-func _grid_x(side: int, col: int) -> int:
-	return LEFT_X + (2 - col) * CELL_W if side == Battle.PLAYER else RIGHT_X + col * CELL_W
 
 
 ## 选关界面：最后添加，所以盖在所有东西上面。关卡都写在 data/battles.json 里，这里照着读出来
@@ -507,7 +495,7 @@ func _refresh_all() -> void:
 ## 一手出手的结算途中也会调用，所以这里只看"状态"，不改血量数字。
 func _apply_modes() -> void:
 	# 选完武将还没出手时，其余能出手的武将也继续亮着，提醒玩家可以点「返回」换人
-	var picking: bool = ui_state == "pick_unit" or ui_state == "pick_skill"
+	var picking: bool = ui_state == "pick_unit" or ui_state == "pick_info" or ui_state == "pick_skill"
 	var pickable: Array = battle.selectable_units() if picking else []
 	for side in 2:
 		for r in 3:
@@ -531,8 +519,9 @@ func _apply_modes() -> void:
 					elif u.acted:
 						m = "acted"
 				cell.mode = m
-				cell.mark_on = ui_state == "pick_unit" and m == "select"
+				cell.mark_on = (ui_state == "pick_unit" or ui_state == "pick_info") and m == "select"
 				cell.empty_lit = ui_state == "setup" and side == Battle.PLAYER and pool_selected >= 0
+				cell.in_setup = ui_state == "setup" and side == Battle.PLAYER   # 布阵阶段：我方脚下画闪烁方格
 				cell.refresh()
 
 
@@ -575,10 +564,19 @@ func _on_cell_pressed(side: int, r: int, c: int) -> void:
 			else:
 				hint_label.text = "要先点下面的武将，再点我方的空格子。"
 			_refresh_all()
-		"pick_unit":
+		"pick_unit", "pick_info":
+			# 点任何一名武将（我方、敌方、行动过的都行）都打开他的信息面板；
+			# 再点同一名收起面板，点别人就换人看
 			var u = battle.grid[side][r][c]
-			if u != null and battle.selectable_units().has(u):
-				_select_unit(u)
+			if u == null:
+				return
+			if ui_state == "pick_info" and u == viewing_unit:
+				viewing_unit = null
+				ui_state = "pick_unit"
+				hud.show_idle()
+				hint_label.text = _pick_hint(battle.turn_info())
+			else:
+				_show_info(u)
 		"pick_target":
 			var choice := _choice_at(side, r, c)
 			if not choice.is_empty():
@@ -588,11 +586,37 @@ func _on_cell_pressed(side: int, r: int, c: int) -> void:
 
 func _select_unit(u) -> void:
 	selected_unit = u
+	viewing_unit = null
 	ui_state = "pick_skill"
 	_kind = ""
 	hud.show_unit(u)
 	hint_label.text = "已选 %s：点右下角的技能出手。鼠标移到技能上，可以预览会打到谁。" % u.name
 	_apply_modes()
+
+
+## 点开一名武将的信息面板：能出手的我方武将面板上多一个「出手」，点了才进选技能
+func _show_info(u) -> void:
+	viewing_unit = u
+	ui_state = "pick_info"
+	_kind = ""
+	_preview.clear()
+	var can_go: bool = u.side == Battle.PLAYER and battle.selectable_units().has(u)
+	hud.show_info(u, can_go)
+	if can_go:
+		hint_label.text = "%s 能出手：点「出手」开始行动。" % u.name
+	elif u.side == Battle.PLAYER:
+		hint_label.text = "%s 这一手不能行动（已行动过或在休整）。" % u.name
+	else:
+		hint_label.text = "%s 是敌方武将，出手由电脑决定。" % u.name
+	_apply_modes()
+
+
+## 信息面板上的「出手」：从看信息切到选技能
+func _on_go_pressed() -> void:
+	if ui_state != "pick_info" or viewing_unit == null:
+		return
+	var u = viewing_unit
+	_select_unit(u)
 
 
 func _on_skill_pressed(skill_id: String) -> void:
@@ -764,8 +788,11 @@ func _on_back_pressed() -> void:
 		_preview.clear()
 		hud.show_unit(selected_unit)
 		hint_label.text = "已选 %s：点右下角的技能出手。鼠标移到技能上，可以预览会打到谁。" % selected_unit.name
+	elif ui_state == "pick_skill":
+		_show_info(selected_unit)          # 从选技能退回他的信息面板
 	else:
 		selected_unit = null
+		viewing_unit = null
 		ui_state = "pick_unit"
 		hud.show_idle()
 		hint_label.text = _pick_hint(battle.turn_info())
@@ -1769,8 +1796,10 @@ func _show_events(events: Array) -> void:
 				_log("　%s 和 %s 互换位置" % [_name(e.a), _name(e.b)])
 				ca.sync(e.a)                   # 两个小人各自从对方的格子滑过来
 				cb.sync(e.b)
-				ca.slide_from(cb.position - ca.position)
-				cb.slide_from(ca.position - cb.position)
+				# 各自从对方的格子滑过来：屏幕上的距离按本格缩放折回格子内部的坐标
+				var off: Vector2 = (cb.position - ca.position) / ca.scale.x
+				ca.slide_from(off)
+				cb.slide_from(-off)
 				_apply_modes()
 				if not await _beat(0.5, run):
 					return
@@ -1791,8 +1820,9 @@ func _show_events(events: Array) -> void:
 
 ## 在武将头顶弹一个字，往上飘并淡出
 func _popup(u, text: String, color: Color, small: bool = false) -> void:
-	var origin: Vector2 = _cell_of(u).position + Vector2(0, 62 if small else 30)
-	var l := PixelSkin.label(Rect2(origin, Vector2(CELL_W, 18 if small else 30)), 12 if small else 24, HORIZONTAL_ALIGNMENT_CENTER, color, text)
+	var origin: Vector2 = _cell_of(u).head_pos() + Vector2(-UnitCell.W * 0.5, -10.0)
+	var l := PixelSkin.label(Rect2(origin, Vector2(UnitCell.W, 18 if small else 30)),
+		12 if small else 24, HORIZONTAL_ALIGNMENT_CENTER, color, text)
 	fx_layer.add_child(l)
 	var tw := l.create_tween()
 	tw.tween_property(l, "position:y", origin.y - (18.0 if small else 40.0), 0.8)
