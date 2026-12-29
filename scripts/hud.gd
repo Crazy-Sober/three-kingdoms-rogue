@@ -500,15 +500,16 @@ func set_back_visible(on: bool) -> void:
 # ---------- 结算面板 ----------
 
 
-func show_end(title: String, info: String, has_next: bool, from_map: bool = false) -> void:
+## wiped = 全军覆没：面板上不摆任何按钮，停两秒后由主界面自动切到冒险总览
+func show_end(title: String, info: String, has_next: bool, from_map: bool = false, wiped: bool = false) -> void:
 	end_label.text = title
 	end_label.add_theme_color_override("font_color",
 		PixelSkin.GOLD if title == "胜利" else (PixelSkin.RED if title == "失败" else PixelSkin.TEXT))
 	end_info.text = info
-	next_btn.visible = has_next and not from_map
-	again_btn.visible = not from_map
-	home_btn.visible = not from_map
-	map_btn.visible = from_map
+	next_btn.visible = has_next and not from_map and not wiped
+	again_btn.visible = not from_map and not wiped
+	home_btn.visible = not from_map and not wiped
+	map_btn.visible = from_map and not wiped
 	end_center.visible = true
 
 

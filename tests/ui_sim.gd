@@ -518,6 +518,21 @@ func _test_setup() -> void:
 	# 点已放好的武将：收回
 	await _click_cell(main.Battle.PLAYER, 0, 0)
 	_check(main.setup_units.size() == 4, "点已放好的武将应能收回，实际 %d 人" % main.setup_units.size())
+	# 回归：判定跟着武将本体走。点中排武将的头部附近（头顶信息曾经浮在这个高度，
+	# 近排放大后信息区盖到中排身体，点中排会判到下排）
+	await _click(main.pool_btns[main.owned_generals.find("guanyu")])
+	var mid: Control = main.cell_btns[main.Battle.PLAYER][1][2]
+	var gr := mid.get_global_rect()
+	await _tap(Vector2(gr.get_center().x, gr.position.y + 35.0))   # 本体上半部：约在脚底上方 65 像素
+	_check(main.setup_units.size() == 5 and int(main.setup_units[4]["row"]) == 1 and int(main.setup_units[4]["col"]) == 2,
+		"点中排武将本体应落中排，实际 %s" % str(main.setup_units[4]))
+	await _click_cell(main.Battle.PLAYER, 1, 2)   # 收回
+	_check(main.setup_units.size() == 4, "点本体应能收回，实际 %d 人" % main.setup_units.size())
+	# 头顶上方（原来血条飘的高度）不再收点击：点了也不该有任何变化
+	await _click(main.pool_btns[main.owned_generals.find("guanyu")])
+	await _tap(Vector2(gr.get_center().x, gr.position.y + 8.0))
+	_check(main.setup_units.size() == 4, "头顶血条的高度不应再收点击，实际 %d 人" % main.setup_units.size())
+	await _click(main.pool_btns[main.owned_generals.find("guanyu")])   # 取消选中
 
 
 func _test_restart() -> void:
@@ -718,6 +733,56 @@ func _test_permadeath() -> void:
 	_reset_roster()
 
 
+## 全军覆没：唯一的武将上阵阵亡 → 失败面板只报「血量耗尽」、没有按钮 →
+## 停两秒自动弹冒险总览（最终队伍 + 道具）→「返回标题」清掉当前档位回存档界面
+func _test_run_death() -> void:
+	_reset_roster()
+	main.owned_generals = ["guanyu"]   # 只有关羽：他一死冒险就结束
+	main.hud.rebuild_pool()
+	main.team_state = []
+	main.slot_index = 2
+	SaveSystem.save_slot(2, {"version": 1, "saved_at": "t", "map_id": "zhengdao", "pos": [4, 2],
+		"fog": [], "done": [], "boss_defeated": false, "owned": ["guanyu"], "team_state": [], "items": {}})
+	_check(not SaveSystem.load_slot(2).is_empty(), "测试前置：档位二应先有档")
+	await _open_level("初阵")
+	await _place("guanyu", 1, 1)
+	for u in main.battle.units:
+		if u.side == main.Battle.PLAYER:
+			u.hp = 1
+			u.armor = 0
+	await _click(main.start_btn)
+	var guard := 0
+	while main.ui_state != "over" and guard < 20000:
+		await process_frame
+		guard += 1
+		if main.ui_state == "pick_unit" or main.ui_state == "pick_info" or main.ui_state == "pick_skill" or main.ui_state == "pick_target":
+			if not await _auto_step(guard):
+				break
+	_check(main.ui_state == "over" and main.end_label.text == "失败", "全灭应判负，实际停在 %s「%s」" % [main.ui_state, main.end_label.text])
+	_check(main.hud.end_info.text.contains("血量耗尽"), "失败面板应写明血量耗尽：%s" % main.hud.end_info.text)
+	_check(not main.hud.again_btn.visible and not main.hud.next_btn.visible and not main.hud.home_btn.visible and not main.hud.map_btn.visible,
+		"全灭的失败面板不应有任何按钮")
+	_check(main.owned_generals.is_empty(), "全灭后拥有名单应为空，实际 %s" % str(main.owned_generals))
+	_check(main._final_squad.size() == 1 and main._final_squad[0]["id"] == "guanyu" and not main._final_squad[0]["alive"],
+		"总览快照应记下阵亡的关羽，实际 %s" % str(main._final_squad))
+	# 失败面板停两秒（40 倍速下很快）自动弹总览
+	guard = 0
+	while not main.summary_layer.visible and guard < 4000:
+		await process_frame
+		guard += 1
+	_check(main.summary_layer.visible, "停两秒后应自动弹出冒险总览")
+	_check(not main.summary_squad_box.get_children().is_empty(), "总览应列出最终队伍的武将")
+	_check(main.summary_items_label.text.contains("没有获得道具"), "没有道具时道具栏应说明：%s" % main.summary_items_label.text)
+	await _click(_find_button(main.summary_layer, "返回标题"))
+	await _settle(3)
+	_check(main.ui_state == "slots" and SaveSystem.load_slot(2).is_empty(),
+		"点「返回标题」应清掉档位二并回存档界面，停在 %s" % main.ui_state)
+	# 收尾：恢复名单，别影响后面的测试
+	main.slot_index = -1
+	main.owned_generals = ["guanyu"]
+	main.hud.rebuild_pool()
+
+
 func _test_inherit() -> void:
 	_check(main.run_mode == "roguelike", "runMode 默认应是 roguelike，实际 %s" % main.run_mode)
 	_reset_roster()   # 从满状态开始：前面的测试把这两个人打残了会影响这场的结果
@@ -898,6 +963,8 @@ func _run() -> void:
 	await _test_end_buttons()
 	print("永久死亡")
 	await _test_permadeath()
+	print("全军覆没")
+	await _test_run_death()
 	print("状态继承")
 	await _test_inherit()
 	print("武将动作")

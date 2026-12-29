@@ -76,6 +76,11 @@ var _map_is_boss := false        # 这一场是不是 boss 战：打赢要立传
 var _encounter: Dictionary = {}  # 正在弹选择框的事件（明雷或 boss）
 var _dialog_boss := false        # 当前选择框是 boss 的【战斗/撤退】还是明雷的【战斗/跳过】
 var _map_busy := false           # 地图上小人挪动期间不接点击
+var _run_over := false           # 本次冒险已结束：上阵的武将全部阵亡（名单变空）
+var _final_squad: Array = []     # 冒险结束时最终队伍的快照：[{id, name, hp, max_hp, alive}]
+var summary_layer: Control       # 冒险总览：全灭后失败面板停两秒，自动弹出的收尾界面
+var summary_squad_box: VBoxContainer   # 总览左列：最终队伍的武将，一行一个
+var summary_items_label: Label   # 总览右列：道具总览
 
 # runMode：队伍状态在战斗之间怎么延续。目前不显示模式选择，固定走默认值。
 # roguelike：队伍状态直接继承（当前实现）
@@ -260,6 +265,8 @@ func _build() -> void:
 
 	_build_roster()
 
+	_build_summary()   # 冒险总览盖在图鉴上面；存档、标题再往上盖
+
 	_build_slots()   # 存档界面最后添加：盖在所有界面上面
 
 	_build_title()   # 标题界面再盖一层：启动时它是最上面的
@@ -417,6 +424,7 @@ func _next_level() -> void:
 func _to_setup() -> void:
 	_run_id += 1
 	ui_state = "setup"
+	_run_over = false   # 新的一段流程开始：全灭标记作废（比如趁总览弹出前的两秒点了重新布阵）
 	map_layer.visible = false
 	map_bar.visible = false
 	roster_btn.visible = false
@@ -823,6 +831,7 @@ func _on_speed_pressed() -> void:
 func _to_map() -> void:
 	_run_id += 1
 	ui_state = "map"
+	_run_over = false   # 能回地图说明这一仗没打光：全灭标记作废
 	map_layer.visible = true
 	field_layer.visible = false   # 老战场（空格子和分界线）别从地图底下透出来
 	speed_btn.visible = false
@@ -1162,6 +1171,8 @@ func _rebuild_roster_nav() -> void:
 
 ## 选中第 index 名武将：换头像高亮、大形象和右边的详情
 func _select_roster(index: int) -> void:
+	if owned_generals.is_empty():
+		return   # 防御：名单空了（全灭）直接不动，别在 owned_generals[0] 上越界
 	roster_index = index
 	var id: String = owned_generals[index]
 	var g: Dictionary = data.generals[id]
@@ -1191,6 +1202,8 @@ func _select_roster(index: int) -> void:
 
 
 func _to_roster() -> void:
+	if owned_generals.is_empty():
+		return   # 全军覆没后不该再有图鉴可看：防一手空名单越界
 	_rebuild_roster_nav()          # 重排：打了几仗之后名单可能变了（阵亡的消失）
 	if roster_index >= owned_generals.size():
 		roster_index = 0
@@ -1397,6 +1410,103 @@ func _save_game() -> void:
 		"team_state": team_state,
 		"items": items,
 	})
+
+
+# ---------- 冒险总览 ----------
+
+
+## 冒险总览：全军覆没后的收尾界面。失败面板（血量耗尽）停两秒后自动弹出，
+## 左列是最终队伍的武将（头像 + 名字 + 阵亡 + 最终血量），右列是道具总览，
+## 底部「返回标题」清掉当前档位、回存档界面——肉鸽规则，全灭即这一局终了。
+func _build_summary() -> void:
+	summary_layer = Control.new()
+	summary_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	summary_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	summary_layer.visible = false
+	add_child(summary_layer)
+	var bg := ColorRect.new()
+	bg.color = Color(0.06, 0.05, 0.09)   # 不透机的墨色底：不露底下的战场和失败面板
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	summary_layer.add_child(bg)
+	summary_layer.add_child(PixelSkin.label(Rect2(0, 64, 1280, 56), 44, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.GOLD, "冒险结束"))
+	summary_layer.add_child(PixelSkin.label(Rect2(0, 132, 1280, 26), 16, HORIZONTAL_ALIGNMENT_CENTER, PixelSkin.TEXT_DIM,
+		"血量耗尽——队伍里的武将全部阵亡，本次冒险到此为止。"))
+	summary_layer.add_child(PixelSkin.label(Rect2(120, 200, 300, 36), 24, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.GOLD, "最终队伍"))
+	summary_squad_box = VBoxContainer.new()
+	summary_squad_box.position = Vector2(120, 248)
+	summary_squad_box.size = Vector2(500, 340)
+	summary_squad_box.add_theme_constant_override("separation", 10)
+	summary_layer.add_child(summary_squad_box)
+	summary_layer.add_child(PixelSkin.label(Rect2(720, 200, 300, 36), 24, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.GOLD, "道具"))
+	summary_items_label = PixelSkin.label(Rect2(720, 248, 440, 200), 12, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM)
+	summary_items_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	summary_items_label.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	summary_layer.add_child(summary_items_label)
+	summary_layer.add_child(PixelSkin.button(Rect2(556, 628, 168, 44), "返回标题", PixelSkin.BUTTON_GREY, 24, _on_summary_home))
+
+
+## 按快照重灌总览内容：每次全灭的队伍不一样
+func _fill_summary() -> void:
+	for child in summary_squad_box.get_children():
+		summary_squad_box.remove_child(child)
+		child.queue_free()
+	for e in _final_squad:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 12)
+		var pic := TextureRect.new()
+		pic.texture = Sprites.texture_for(e["id"])
+		pic.texture_filter = Sprites.filter_for(e["id"])
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.custom_minimum_size = Vector2(48, 48)
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_child(pic)
+		var name_l := PixelSkin.label(Rect2(0, 8, 120, 32), 24, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT, e["name"])
+		name_l.custom_minimum_size = Vector2(120, 32)
+		name_l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(name_l)
+		var dead := PixelSkin.label(Rect2(0, 8, 70, 32), 24, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.RED, "阵亡")
+		dead.custom_minimum_size = Vector2(70, 32)
+		dead.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(dead)
+		var hp_text := PixelSkin.label(Rect2(0, 8, 160, 32), 12, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM,
+			"最终血量 %d/%d" % [maxi(0, int(e["hp"])), int(e["max_hp"])])
+		hp_text.custom_minimum_size = Vector2(160, 32)
+		hp_text.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		row.add_child(hp_text)
+		summary_squad_box.add_child(row)
+	if items.is_empty():
+		summary_items_label.text = "本次冒险没有获得道具。"
+	else:
+		var lines: Array = []
+		for id in items:
+			lines.append("%s ×%d" % [id, int(items[id])])
+		summary_items_label.text = "\n".join(lines)
+
+
+## 全灭收尾：停两秒（让人看清"血量耗尽"）再自动弹总览。这期间点了重新布阵/选关就不弹了
+func _open_summary_later() -> void:
+	if not await _beat(2.0, _run_id):
+		return
+	if ui_state != "over" or not _run_over:
+		return
+	_show_run_summary()
+
+
+func _show_run_summary() -> void:
+	_fill_summary()
+	summary_layer.visible = true
+
+
+## 总览上的「返回标题」：全灭即终局，清掉当前档位再回存档界面（没绑档位的不用清）
+func _on_summary_home() -> void:
+	if slot_index >= 0:
+		SaveSystem.erase_slot(slot_index)
+	_run_over = false
+	_final_squad = []
+	summary_layer.visible = false
+	_open_slots()
 
 
 # ---------- 标题界面 ----------
@@ -1629,6 +1739,14 @@ func _apply_result() -> void:
 			pass                                 # 占位：每场战斗重置为满状态，队伍状态不动
 		"recoverAfterBattle":
 			pass                                 # 占位：继承队伍状态，战后回满血甲
+	# 全军覆没：名单上的最后一批人全部阵亡，冒险到此为止。先把最终队伍拍快照给总览界面看
+	_run_over = owned_generals.is_empty()
+	_final_squad = []
+	if _run_over:
+		for u in battle.units:
+			if u.side == Battle.PLAYER:
+				_final_squad.append({"id": u.def_id, "name": u.name, "hp": u.hp,
+					"max_hp": u.max_hp, "alive": u.alive})
 
 
 # ---------- 战斗流程 ----------
@@ -1889,7 +2007,11 @@ func _show_end() -> void:
 	var from_map := not _map_event.is_empty()
 	var has_next := false
 	var info: String
-	if from_map and _map_is_boss:
+	if _run_over:
+		# 全军覆没：面板只报"血量耗尽"，不摆按钮，停两秒自动切冒险总览（_open_summary_later）
+		title = "失败"
+		info = "血量耗尽：上阵的武将全部阵亡，本次冒险到此为止。"
+	elif from_map and _map_is_boss:
 		var minion: bool = world_map.boss_style() == "minion"
 		var tail: String
 		if battle.winner == Battle.PLAYER:
@@ -1903,5 +2025,7 @@ func _show_end() -> void:
 	else:
 		has_next = data.battle_order.find(battle_id) + 1 < data.battle_order.size()   # 最后一关没有下一关
 		info = "《%s》　打了 %d 个大回合" % [data.battles[battle_id]["name"], battle.round_no]
-	hud.show_end(title, info, has_next, from_map)
+	hud.show_end(title, info, has_next, from_map, _run_over)
 	_refresh_all()
+	if _run_over:
+		_open_summary_later()

@@ -16,11 +16,18 @@ const H := 144
 const GROUND := Vector2(68, 100)        # 地面点：武将的脚底（= battle_stage 给的锚点）
 const RIG_HOME := Vector2(28, 20)       # 小人方框左上角：框底边中心正好压在地面点上
 const SPRITE_BOX := Vector2(80, 80)     # 小人最多占多大
-const BAR_HP := Rect2(28, -26, 80, 8)   # 头顶的血条
-const BAR_AR := Rect2(28, -14, 80, 8)   # 头顶的护甲条
+const BAR_HP := Rect2(36, -8, 64, 6)    # 头顶的血条：小一号，贴着头顶
+const BAR_AR := Rect2(36, 2, 64, 6)     # 头顶的护甲条
 const ARMOR_FILL := Color("7d9cc4")     # 护甲条的填充色：冷色的铁灰蓝，和血量的红绿区分开
-const SETUP_SQUARE := Rect2(20, 56, 96, 88)   # 布阵时脚下闪烁的方格：以地面点为中心，向前留出一点
+const SETUP_SQUARE := Rect2(28, 78, 80, 44)   # 布阵时脚下闪烁的方格：贴地的扁方格，以地面点为中心
 const SETUP_LINE := Color("d2b084")           # 布阵方格的线色：淡淡的沙金色
+# 鼠标命中区（_has_point 用，格子局部坐标）。判定跟着武将本体走，不认头顶的血条：
+# 头顶信息浮得高，近排缩放又大，往上伸就盖住了中排武将的身体，点中排会判到下排。
+# 整块按钮矩形也不能用（排距 117 < 格高 144）。三块区域都按上面的几何核对过，
+# 相邻排的可点范围互不搭界（最近的也有 4 像素余量）
+const HIT_BODY := Rect2(28, 20, 80, 80)       # 武将本体：就是小人方框
+const HIT_RING := Rect2(32, 88, 72, 28)       # 脚前一点：状态光圈
+const HIT_SQUARE := Rect2(28, 80, 80, 40)     # 布阵方格：比画出来的框略缩一圈，只在布阵阶段收点击
 
 ## 各种状态下小人的染色。格子本身不再有底板（武将直接站在地面上），
 ## 状态提示走脚下的光圈，那是后续步骤要加的。
@@ -49,7 +56,6 @@ var mark_on: bool = false      # 头顶挂不挂"轮到你出手"的箭头
 
 var rig: Node2D                # 小人的方框。冲刺、震动时整体移动它
 var actor                      # Actor：这一格里的武将（形象和动作都在它那儿）
-var name_label: Label
 var bar_tags: Array = []       # 血条、甲条开头的那两个小字，跟着头顶信息一起显示/隐藏
 var bar_hp_back: ColorRect
 var bar_hp_fill: ColorRect
@@ -96,16 +102,15 @@ func _ready() -> void:
 
 	mark = TextureRect.new()
 	mark.texture = Sprites.arrow_texture()
-	mark.position = Vector2(60, -58)
+	mark.position = Vector2(60, -30)
 	mark.custom_minimum_size = Vector2(16, 10)
 	mark.size = Vector2(16, 10)
 	mark.stretch_mode = TextureRect.STRETCH_SCALE
 	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(mark)
 
-	# 头顶只留名字和两条能量条（血、甲）；具体数字和状态在鼠标提示里，点击查看的面板后续步骤加
-	name_label = PixelSkin.label(Rect2(0, -46, W, 26), 24, HORIZONTAL_ALIGNMENT_CENTER)
-	add_child(name_label)
+	# 头顶只留两条小能量条（血、甲），贴着武将的头顶；没有名字——武将是谁靠鼠标提示
+	# （悬停在本体上）和右下角的信息面板。具体数字也都在提示里
 	bar_hp_back = ColorRect.new()
 	bar_hp_back.position = BAR_HP.position
 	bar_hp_back.size = BAR_HP.size
@@ -130,12 +135,21 @@ func _ready() -> void:
 	add_child(bar_ar_fill)
 	# 两条能量条开头各一个"血"/"甲"的小字，不细看数字也知道哪条是什么
 	bar_tags = [
-		PixelSkin.label(Rect2(8, -27, 18, 12), 10, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "血"),
-		PixelSkin.label(Rect2(8, -15, 18, 12), 10, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "甲"),
+		PixelSkin.label(Rect2(8, -11, 18, 12), 10, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "血"),
+		PixelSkin.label(Rect2(8, -1, 18, 12), 10, HORIZONTAL_ALIGNMENT_LEFT, PixelSkin.TEXT_DIM, "甲"),
 	]
 	for n in bar_tags:
 		add_child(n)
 	sync(null)
+
+
+## 鼠标（和悬停提示）只认武将本体、脚前一点和布阵方格：判定跟着武将走，
+## 头顶的血条不收点击（浮得高，近排放大后会盖住中排的身体，点中排会判到下排）。
+## point 是格子局部坐标（Godot 已按缩放换算回来），所以这里不用管近大远小
+func _has_point(point: Vector2) -> bool:
+	if HIT_BODY.has_point(point) or HIT_RING.has_point(point):
+		return true
+	return in_setup and HIT_SQUARE.has_point(point)
 
 
 func _draw() -> void:
@@ -210,19 +224,18 @@ func refresh() -> void:
 	var has: bool = unit != null
 	if has:
 		actor.tint(MODES[mode]["body"])
-		name_label.text = unit.name
 		_show_numbers()
 		tooltip_text = _tooltip()
 	else:
 		tooltip_text = ""
-	for n in [name_label, bar_hp_back, bar_hp_fill, bar_ar_back, bar_ar_fill] + bar_tags:
+	for n in [bar_hp_back, bar_hp_fill, bar_ar_back, bar_ar_fill] + bar_tags:
 		n.visible = has
 	mark.visible = mark_on and has
 	queue_redraw()
 
 
 func _hide_info() -> void:
-	for n in [name_label, bar_hp_back, bar_hp_fill, bar_ar_back, bar_ar_fill, mark] + bar_tags:
+	for n in [bar_hp_back, bar_hp_fill, bar_ar_back, bar_ar_fill, mark] + bar_tags:
 		n.visible = false
 	tooltip_text = ""
 
@@ -432,4 +445,4 @@ func _process(delta: float) -> void:
 		queue_redraw()            # 方格在闪：布阵阶段每帧重画一次
 	if rig == null or not rig.visible:
 		return
-	mark.position.y = -58.0 + (0.0 if fmod(_phase, 0.6) < 0.3 else -3.0)
+	mark.position.y = -30.0 + (0.0 if fmod(_phase, 0.6) < 0.3 else -3.0)
